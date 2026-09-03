@@ -1,6 +1,6 @@
 # Convene
 
-Convene is a Next.js app that helps a group of people find a fair meetup time and place — everyone shares their availability and location, and the app scores candidate times/locations for overall convenience.
+Convene is a Next.js app that helps a group of people find a fair meetup time and place everyone shares their availability and location, and the app scores candidate times/locations for overall convenience.
 
 ## Getting Started
 
