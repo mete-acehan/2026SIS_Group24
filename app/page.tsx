@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { connection } from "next/server";
 
 import { AppHeader } from "@/components/dashboard/AppHeader";
@@ -54,20 +55,15 @@ export default async function Home() {
             </time>
           </div>
 
-          <button
-            type="button"
-            aria-disabled="true"
-            aria-describedby="create-meetup-status"
-            className="inline-flex min-h-12 w-fit cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white shadow-sm outline-none focus-visible:ring-3 focus-visible:ring-primary/25 sm:text-base"
+          <Link
+            href="/meetups/new"
+            className="inline-flex min-h-12 w-fit items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white shadow-sm outline-none transition-colors hover:bg-blue-700 focus-visible:ring-3 focus-visible:ring-primary/25 sm:text-base"
           >
             <span aria-hidden="true" className="text-2xl font-light leading-none">
               +
             </span>
             Create Meetup
-            <span id="create-meetup-status" className="sr-only">
-              Coming soon
-            </span>
-          </button>
+          </Link>
         </section>
 
         <section aria-labelledby="summary-heading" className="mt-12">
