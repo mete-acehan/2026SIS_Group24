@@ -1,166 +1,117 @@
-"use client";
+import { connection } from "next/server";
 
-import { useState } from "react";
+import { AppHeader } from "@/components/dashboard/AppHeader";
+import { MemberFlowCta } from "@/components/dashboard/MemberFlowCta";
+import { MeetupCard } from "@/components/dashboard/MeetupCard";
+import { SummaryCard } from "@/components/dashboard/SummaryCard";
+import {
+  dashboardFixture,
+  getDashboardSummary,
+} from "@/lib/dashboard/fixtures";
 
-interface RouteResponse {
-  trip?: {
-    summary?: {
-      length?: number;
-      time?: number;
-    };
-    legs?: Array<{
-      shape?: string;
-    }>;
-  };
-  error?: string;
-}
+const dashboardTimeZone = "Australia/Sydney";
 
-export default function Home() {
-  const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<RouteResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
+export default async function Home() {
+  await connection();
 
-  async function calculateRoute() {
-    setLoading(true);
-    setError(null);
-    setResult(null);
-
-    try {
-      const response = await fetch("/api/route", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          origin: {
-            lat: -33.8688,
-            lon: 151.2093,
-          },
-          destination: {
-            lat: -33.8830,
-            lon: 151.2000,
-          },
-          mode: "auto",
-        }),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error ?? "Routing failed");
-      }
-
-      setResult(data);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unknown error"
-      );
-    } finally {
-      setLoading(false);
-    }
-  }
+  const currentDate = new Date();
+  const summary = getDashboardSummary(dashboardFixture);
+  const formattedDate = new Intl.DateTimeFormat("en-AU", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: dashboardTimeZone,
+  }).format(currentDate);
+  const dateTime = new Intl.DateTimeFormat("en-CA", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    timeZone: dashboardTimeZone,
+  }).format(currentDate);
 
   return (
-    <main
-      style={{
-        maxWidth: 900,
-        margin: "40px auto",
-        padding: "0 20px",
-        fontFamily: "Arial, sans-serif",
-      }}
-    >
-      <h1>Valhalla + Next.js Test</h1>
+    <div className="min-h-screen bg-app-background text-ink">
+      <AppHeader currentUser={dashboardFixture.currentUser} />
 
-      <p>
-        Sydney → destination using a local Valhalla
-        routing server.
-      </p>
-
-      <button
-        onClick={calculateRoute}
-        disabled={loading}
-        style={{
-          padding: "12px 20px",
-          fontSize: 16,
-          cursor: loading ? "default" : "pointer",
-        }}
-      >
-        {loading ? "Calculating..." : "Calculate Route"}
-      </button>
-
-      {error && (
-        <div
-          style={{
-            marginTop: 20,
-            padding: 15,
-            background: "#fee",
-            border: "1px solid #f88",
-          }}
+      <main className="mx-auto w-full max-w-7xl px-5 py-10 sm:px-8 sm:py-12 lg:px-12 lg:py-14">
+        <section
+          aria-labelledby="dashboard-heading"
+          className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between"
         >
-          <strong>Error:</strong>
-          <pre>{error}</pre>
-        </div>
-      )}
+          <div>
+            <h1
+              id="dashboard-heading"
+              className="text-3xl font-semibold tracking-[-0.025em] sm:text-[2rem]"
+            >
+              Good afternoon, {dashboardFixture.currentUser.firstName}
+            </h1>
+            <time
+              dateTime={dateTime}
+              className="mt-2 block text-base font-medium text-muted"
+            >
+              {formattedDate}
+            </time>
+          </div>
 
-      {result?.trip?.summary && (
-        <section style={{ marginTop: 30 }}>
-          <h2>Route Summary</h2>
-
-          <p>
-            Distance:{" "}
-            <strong>
-              {result.trip.summary.length?.toFixed(2)} km
-            </strong>
-          </p>
-
-          <p>
-            Time:{" "}
-            <strong>
-              {formatDuration(
-                result.trip.summary.time ?? 0
-              )}
-            </strong>
-          </p>
-
-          <p>
-            Legs:{" "}
-            <strong>
-              {result.trip.legs?.length ?? 0}
-            </strong>
-          </p>
-        </section>
-      )}
-
-      {result && (
-        <section style={{ marginTop: 30 }}>
-          <h2>Raw Valhalla Response</h2>
-
-          <pre
-            style={{
-              padding: 20,
-              background: "#f5f5f5",
-              overflow: "auto",
-              maxHeight: 600,
-              fontSize: 12,
-            }}
+          <button
+            type="button"
+            aria-disabled="true"
+            aria-describedby="create-meetup-status"
+            className="inline-flex min-h-12 w-fit cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white shadow-sm outline-none focus-visible:ring-3 focus-visible:ring-primary/25 sm:text-base"
           >
-            {JSON.stringify(result, null, 2)}
-          </pre>
+            <span aria-hidden="true" className="text-2xl font-light leading-none">
+              +
+            </span>
+            Create Meetup
+            <span id="create-meetup-status" className="sr-only">
+              Coming soon
+            </span>
+          </button>
         </section>
-      )}
-    </main>
+
+        <section aria-labelledby="summary-heading" className="mt-12">
+          <h2 id="summary-heading" className="sr-only">
+            Meetup summary
+          </h2>
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+            <SummaryCard
+              value={summary.activeMeetups}
+              label="Active meetups"
+              supportingText="This month"
+            />
+            <SummaryCard
+              value={summary.awaitingResponses}
+              label="Awaiting responses"
+              supportingText="Across all meetups"
+            />
+            <SummaryCard
+              value={summary.confirmedMeetups}
+              label="Meetups confirmed"
+              supportingText="All time"
+            />
+          </div>
+        </section>
+
+        <section aria-labelledby="upcoming-heading" className="mt-12">
+          <div className="mb-5 flex items-baseline justify-between gap-4">
+            <h2 id="upcoming-heading" className="text-lg font-semibold">
+              Upcoming meetups
+            </h2>
+            <p className="text-sm font-medium text-subtle">
+              {summary.activeMeetups} active
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+            {dashboardFixture.upcomingMeetups.map((meetup) => (
+              <MeetupCard key={meetup.id} meetup={meetup} />
+            ))}
+          </div>
+        </section>
+
+        <MemberFlowCta />
+      </main>
+    </div>
   );
-}
-
-function formatDuration(seconds: number) {
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.round((seconds % 3600) / 60);
-
-  if (hours > 0) {
-    return `${hours}h ${minutes}m`;
-  }
-
-  return `${minutes} min`;
 }
