@@ -35,6 +35,8 @@ export function validateGeocodeRequest(input: unknown): ValidationResult<Geocode
 
   if (normalizedQuery.length === 0) {
     errors.push({ field: "query", message: "Query is required." });
+  } else if (Array.from(normalizedQuery).length > 256) {
+    errors.push({ field: "query", message: "Query must be at most 256 characters." });
   }
 
   if (limit !== undefined) {
