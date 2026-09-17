@@ -3,11 +3,30 @@
 :root {
   --background: #ffffff;
   --foreground: #171717;
+
+  --app-background: #f7f9fc;
+  --app-ink: #172033;
+  --app-surface: #ffffff;
+  --app-muted: #66758e;
+  --app-subtle: #94a3bb;
+  --app-border: #e7ebf2;
+  --app-primary: #2166f3;
+  --app-primary-soft: #edf5ff;
+  --app-primary-border: #cfe1ff;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-app-background: var(--app-background);
+  --color-surface: var(--app-surface);
+  --color-ink: var(--app-ink);
+  --color-muted: var(--app-muted);
+  --color-subtle: var(--app-subtle);
+  --color-app-border: var(--app-border);
+  --color-primary: var(--app-primary);
+  --color-primary-soft: var(--app-primary-soft);
+  --color-primary-border: var(--app-primary-border);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
@@ -22,5 +41,36 @@
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+button:focus-visible {
+  outline: 3px solid rgb(33 102 243 / 25%);
+  outline-offset: 3px;
+}
+
+.response-progress {
+  display: block;
+  width: 100%;
+  height: 4px;
+  overflow: hidden;
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  background: #edf1f6;
+}
+
+.response-progress::-webkit-progress-bar {
+  border-radius: 999px;
+  background: #edf1f6;
+}
+
+.response-progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: var(--app-primary);
+}
+
+.response-progress::-moz-progress-bar {
+  border-radius: 999px;
+  background: var(--app-primary);
 }
