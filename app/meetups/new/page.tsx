@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { MeetupHeader } from "../_components/meetup-header";
 
 const PURPOSES = [
   { id: "group-study", label: "Group Study", icon: "📚" },
@@ -27,6 +29,7 @@ function toDatetimeLocalValue(date: Date) {
 }
 
 export default function CreateMeetupPage() {
+  const router = useRouter();
   const [name, setName] = useState("");
   const [purpose, setPurpose] = useState<(typeof PURPOSES)[number]["id"]>(
     "assignment-work",
@@ -43,36 +46,12 @@ export default function CreateMeetupPage() {
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     console.log({ name, purpose, earliestStart, latestEnd, duration });
+    router.push("/meetups/invite");
   }
 
   return (
     <div className="flex min-h-screen flex-col bg-zinc-50 dark:bg-black">
-      <header className="flex items-center justify-between border-b border-zinc-200 bg-white px-8 py-4 dark:border-zinc-800 dark:bg-black">
-        <div className="flex items-center gap-2">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 text-white">
-            <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4">
-              <circle cx="6" cy="6" r="2" />
-              <circle cx="18" cy="6" r="2" />
-              <circle cx="6" cy="18" r="2" />
-              <circle cx="18" cy="18" r="2" />
-            </svg>
-          </span>
-          <span className="text-lg font-semibold tracking-wide text-zinc-900 dark:text-zinc-50">
-            CONVENE
-          </span>
-        </div>
-        <div className="flex items-center gap-6">
-          <Link
-            href="/"
-            className="text-sm text-zinc-500 hover:text-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-200"
-          >
-            ← Back
-          </Link>
-          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-100 text-sm font-medium text-blue-700 dark:bg-blue-950 dark:text-blue-300">
-            AC
-          </span>
-        </div>
-      </header>
+      <MeetupHeader />
 
       <main className="mx-auto w-full max-w-2xl flex-1 px-8 py-12">
         <h1 className="text-3xl font-semibold text-zinc-900 dark:text-zinc-50">
