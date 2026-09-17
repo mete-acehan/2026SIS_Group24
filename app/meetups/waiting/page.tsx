@@ -103,7 +103,7 @@ export default function WaitingRoomPage() {
           View results →
         </Link>
         <p className="mt-3 text-sm text-zinc-500 dark:text-zinc-400">
-          Early results are available — final results improve as more members
+           Early results are available as more members respond. Final results improve as more members
           respond.
         </p>
       </main>
