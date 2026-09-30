@@ -1,0 +1,145 @@
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[];
+
+type Table<Row, Insert = Partial<Row>> = {
+  Row: Row;
+  Insert: Insert;
+  Update: Partial<Row>;
+  Relationships: [];
+};
+
+export type ParticipantRow = {
+  id: string;
+  meeting_id: string;
+  display_name: string;
+  organizer: boolean;
+  invite_token_hash: string;
+  status: "invited" | "responded";
+  approximate_latitude: number | null;
+  approximate_longitude: number | null;
+  transport_mode: string | null;
+  preferences: Json;
+  responded_at: string | null;
+  created_at: string;
+};
+
+export type Database = {
+  public: {
+    Tables: {
+      meetings: Table<{
+        id: string;
+        title: string;
+        purpose: string;
+        custom_purpose: string | null;
+        starts_at: string;
+        ends_at: string;
+        duration_minutes: number;
+        transport_mode: string;
+        max_travel_minutes: number | null;
+        preferences: Json;
+        status: string;
+        organizer_token_hash: string;
+        final_candidate_id: string | null;
+        created_at: string;
+        updated_at: string;
+      }>;
+      meeting_participants: Table<ParticipantRow>;
+      meeting_candidates: Table<{
+        id: string;
+        meeting_id: string;
+        venue_osm_type: string;
+        venue_osm_id: number;
+        venue: Json;
+        rank: number;
+        fairness_score: number;
+        average_travel_minutes: number;
+        longest_travel_minutes: number;
+        travel_by_member: Json;
+        created_at: string;
+      }>;
+      meeting_votes: Table<{
+        meeting_id: string;
+        participant_id: string;
+        candidate_id: string;
+        created_at: string;
+      }>;
+    };
+    Views: Record<string, never>;
+    Functions: {
+      create_meeting_with_participants: {
+        Args: { p_meeting: Json; p_participants: Json };
+        Returns: string;
+      };
+      nearby_osm_venues: {
+        Args: {
+          p_center_latitude: number;
+          p_center_longitude: number;
+          p_min_latitude: number;
+          p_max_latitude: number;
+          p_min_longitude: number;
+          p_max_longitude: number;
+          p_limit: number;
+        };
+        Returns: Json[];
+      };
+      osm_map_features: {
+        Args: {
+          p_min_longitude: number;
+          p_min_latitude: number;
+          p_max_longitude: number;
+          p_max_latitude: number;
+          p_limit?: number;
+        };
+        Returns: Json;
+      };
+      replace_meeting_candidates: {
+        Args: { p_meeting_id: string; p_candidates: Json };
+        Returns: undefined;
+      };
+      add_meeting_participants: {
+        Args: { p_meeting_id: string; p_participants: Json };
+        Returns: undefined;
+      };
+      submit_meeting_response: {
+        Args: {
+          p_meeting_id: string;
+          p_participant_id: string;
+          p_latitude: number;
+          p_longitude: number;
+          p_transport_mode: string;
+          p_preferences: Json;
+        };
+        Returns: Array<
+          Pick<
+            ParticipantRow,
+            | "id"
+            | "display_name"
+            | "status"
+            | "transport_mode"
+            | "preferences"
+            | "responded_at"
+          >
+        >;
+      };
+      cast_meeting_vote: {
+        Args: {
+          p_meeting_id: string;
+          p_participant_id: string;
+          p_candidate_id: string;
+        };
+        Returns: undefined;
+      };
+      finalize_meeting: {
+        Args: { p_meeting_id: string; p_candidate_id: string };
+        Returns: undefined;
+      };
+    };
+    Enums: Record<string, never>;
+    CompositeTypes: Record<string, never>;
+  };
+};
