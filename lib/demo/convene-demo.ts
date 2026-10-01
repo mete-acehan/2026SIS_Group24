@@ -139,7 +139,7 @@ export const DEMO_FIXTURE: MeetupFlowState = {
   },
   recommendations: DEMO_RECOMMENDATIONS,
   selectedRecommendationId: "uts-library",
-  votes: { maya: "uts-library", jordan: "uts-library", sam: "strathfield-library" },
+  votes: { alex: "uts-library", maya: "uts-library", jordan: "uts-library", sam: "strathfield-library" },
   confirmedRecommendationId: null,
 };
 
