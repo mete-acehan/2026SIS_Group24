@@ -1,7 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
+
+import type { MeetupPurpose } from "@/types/prototype";
+
+import { useMeetupFlow } from "../_state/MeetupFlowProvider";
 
 const PURPOSES = [
   { id: "group-study", label: "Group Study", icon: "📚" },
@@ -21,6 +26,16 @@ const DURATIONS = [
   "4+ hours",
 ] as const;
 
+const DURATION_MINUTES: Record<(typeof DURATIONS)[number], number> = {
+  "30 min": 30,
+  "1 hour": 60,
+  "1.5 hours": 90,
+  "2 hours": 120,
+  "2.5 hours": 150,
+  "3 hours": 180,
+  "4+ hours": 240,
+};
+
 type CreateMeetupFormProps = {
   initialEarliestStart: string;
   initialLatestEnd: string;
@@ -30,6 +45,8 @@ export function CreateMeetupForm({
   initialEarliestStart,
   initialLatestEnd,
 }: CreateMeetupFormProps) {
+  const router = useRouter();
+  const { dispatch } = useMeetupFlow();
   const [name, setName] = useState("");
   const [purpose, setPurpose] = useState<(typeof PURPOSES)[number]["id"]>(
     "assignment-work",
@@ -37,10 +54,32 @@ export function CreateMeetupForm({
   const [earliestStart, setEarliestStart] = useState(initialEarliestStart);
   const [latestEnd, setLatestEnd] = useState(initialLatestEnd);
   const [duration, setDuration] = useState<(typeof DURATIONS)[number]>("2 hours");
+  const [error, setError] = useState("");
 
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    console.log({ name, purpose, earliestStart, latestEnd, duration });
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      setError("Enter a name for your meetup.");
+      return;
+    }
+    if (new Date(latestEnd) <= new Date(earliestStart)) {
+      setError("The latest end time must be after the earliest start time.");
+      return;
+    }
+
+    setError("");
+    dispatch({
+      type: "save-draft",
+      draft: {
+        name: trimmedName,
+        purpose: purpose as MeetupPurpose,
+        earliestStart,
+        latestEnd,
+        durationMinutes: DURATION_MINUTES[duration],
+      },
+    });
+    router.push("/meetups/invite");
   }
 
   return (
@@ -86,8 +125,14 @@ export function CreateMeetupForm({
           <input
             type="text"
             value={name}
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) => {
+              setName(event.target.value);
+              if (error) setError("");
+            }}
             placeholder="e.g. Meetup for SIS project"
+            required
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? "meetup-form-error" : undefined}
             className="mt-2 w-full rounded-lg border border-zinc-300 px-4 py-2.5 text-zinc-900 placeholder:text-zinc-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
           />
 
@@ -101,6 +146,7 @@ export function CreateMeetupForm({
                     key={option.id}
                     type="button"
                     onClick={() => setPurpose(option.id)}
+                    aria-pressed={selected}
                     className={`flex min-h-20 flex-col items-center justify-center gap-2 rounded-xl border px-3 py-4 text-center text-sm transition-colors ${
                       selected
                         ? "border-blue-500 bg-blue-50 text-blue-700"
@@ -162,6 +208,7 @@ export function CreateMeetupForm({
                     key={option}
                     type="button"
                     onClick={() => setDuration(option)}
+                    aria-pressed={selected}
                     className={`min-h-11 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
                       selected
                         ? "border-blue-500 bg-blue-50 text-blue-700"
@@ -175,16 +222,22 @@ export function CreateMeetupForm({
             </div>
           </fieldset>
 
-          <div className="mt-10 flex items-center justify-between">
+          {error ? (
+            <p id="meetup-form-error" role="alert" className="mt-6 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-700">
+              {error}
+            </p>
+          ) : null}
+
+          <div className="mt-10 flex flex-col-reverse items-stretch justify-between gap-3 sm:flex-row sm:items-center">
             <Link
               href="/"
-              className="text-sm font-medium text-zinc-500 hover:text-zinc-700"
+              className="rounded-lg px-3 py-2.5 text-center text-sm font-medium text-zinc-500 hover:text-zinc-700"
             >
               Cancel
             </Link>
             <button
               type="submit"
-              className="flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-700"
+              className="flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-700"
             >
               Create &amp; Invite Group →
             </button>
