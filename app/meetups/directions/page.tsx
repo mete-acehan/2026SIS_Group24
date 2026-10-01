@@ -25,7 +25,77 @@ export default function DirectionsPage() {
             <section aria-labelledby="steps-heading" className="rounded-2xl border border-zinc-200 bg-white p-5"><h2 id="steps-heading" className="font-semibold text-zinc-900">Route steps</h2><ol className="mt-4 space-y-4 text-sm"><li className="flex gap-3"><span className="font-semibold text-blue-600">1</span><div><p className="font-medium text-zinc-800">Walk to Newtown Station</p><p className="text-zinc-500">4 minutes</p></div></li><li className="flex gap-3"><span className="font-semibold text-blue-600">2</span><div><p className="font-medium text-zinc-800">Train to Central Station</p><p className="text-zinc-500">10 minutes</p></div></li><li className="flex gap-3"><span className="font-semibold text-blue-600">3</span><div><p className="font-medium text-zinc-800">Walk to UTS Library</p><p className="text-zinc-500">8 minutes</p></div></li></ol></section>
           </div>
 
-          <section aria-label="Route map preview" className="relative min-h-[480px] overflow-hidden rounded-2xl border border-zinc-200 bg-[#f3f7f5]"><div className="absolute inset-0 opacity-60" style={{ backgroundImage: "linear-gradient(to right, rgba(92,124,110,.13) 1px, transparent 1px), linear-gradient(to bottom, rgba(92,124,110,.13) 1px, transparent 1px)", backgroundSize: "56px 56px" }} /><div className="absolute left-[22%] top-[22%] h-[58%] w-[55%] rotate-[28deg] rounded-[50%] border-[5px] border-blue-500 border-l-transparent border-r-transparent" /><span className="absolute left-[18%] top-[70%] flex h-4 w-4 items-center justify-center rounded-full border-4 border-blue-600 bg-white shadow" /><span className="absolute left-[52%] top-[48%] -translate-x-1/2 rounded-lg bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 shadow">Central</span><span className="absolute left-[78%] top-[20%] flex h-5 w-5 items-center justify-center rounded-sm bg-blue-600 shadow" /><span className="absolute bottom-5 left-5 rounded-lg bg-white px-3 py-2 text-sm font-medium text-zinc-800 shadow">Newtown → Central → UTS</span></section>
+          <section aria-label="Route map preview" className="relative min-h-[360px] overflow-hidden rounded-2xl border border-zinc-200 bg-[#f4f7f3] sm:min-h-[440px] lg:min-h-[480px]">
+            <svg aria-labelledby="route-map-title route-map-description" className="absolute inset-0 h-full w-full" role="img" viewBox="0 0 720 520" preserveAspectRatio="xMidYMid slice">
+              <title id="route-map-title">Public transport route from Newtown to UTS Library</title>
+              <desc id="route-map-description">A 22 minute route from Newtown through Central Station to UTS Library.</desc>
+
+              <rect width="720" height="520" fill="#f4f7f3" />
+              <path d="M-30 112 C126 64 242 83 357 142 C478 204 578 196 760 118" fill="none" stroke="#dfe8df" strokeWidth="72" />
+              <path d="M-30 112 C126 64 242 83 357 142 C478 204 578 196 760 118" fill="none" stroke="#ffffff" strokeWidth="54" />
+              <path d="M91 560 C126 411 203 314 319 245 C445 170 526 82 570 -30" fill="none" stroke="#dfe8df" strokeWidth="58" />
+              <path d="M91 560 C126 411 203 314 319 245 C445 170 526 82 570 -30" fill="none" stroke="#ffffff" strokeWidth="42" />
+              <path d="M-20 392 C149 364 258 392 385 450 C476 491 596 491 750 438" fill="none" stroke="#e4ebe3" strokeWidth="46" />
+              <path d="M-20 392 C149 364 258 392 385 450 C476 491 596 491 750 438" fill="none" stroke="#ffffff" strokeWidth="32" />
+              <path d="M206 -20 C205 85 178 173 112 258 C69 314 56 369 66 548" fill="none" stroke="#e6ece5" strokeWidth="28" />
+              <path d="M206 -20 C205 85 178 173 112 258 C69 314 56 369 66 548" fill="none" stroke="#ffffff" strokeWidth="16" />
+              <path d="M642 -20 C630 93 644 192 690 285 C722 348 736 421 725 548" fill="none" stroke="#e6ece5" strokeWidth="28" />
+              <path d="M642 -20 C630 93 644 192 690 285 C722 348 736 421 725 548" fill="none" stroke="#ffffff" strokeWidth="16" />
+
+              <g fill="none" stroke="#d1dbd1" strokeLinecap="round" strokeWidth="3">
+                <path d="M12 220 L171 201 L291 129" />
+                <path d="M282 532 L358 398 L489 322 L690 310" />
+                <path d="M262 14 L345 102 L469 101" />
+                <path d="M395 520 L479 389 L612 355" />
+              </g>
+              <g fill="#e4eee5">
+                <path d="M247 300 C281 270 322 278 344 311 C365 343 345 376 305 380 C270 383 225 340 247 300Z" />
+                <path d="M523 221 C555 195 602 205 612 244 C620 277 589 297 551 287 C517 278 498 243 523 221Z" />
+              </g>
+
+              <path d="M128 404 C187 371 225 343 275 307 C337 263 398 248 447 215 C504 177 547 135 601 93" fill="none" stroke="#bfdbfe" strokeLinecap="round" strokeWidth="10" />
+              <path d="M128 404 C187 371 225 343 275 307 C337 263 398 248 447 215 C504 177 547 135 601 93" fill="none" stroke="#2563eb" strokeDasharray="3 15" strokeLinecap="round" strokeWidth="6" />
+
+              <g transform="translate(128 404)">
+                <circle r="13" fill="#ffffff" stroke="#16a34a" strokeWidth="6" />
+                <circle r="3" fill="#16a34a" />
+              </g>
+              <g transform="translate(406 240)">
+                <circle r="12" fill="#ffffff" stroke="#2563eb" strokeWidth="6" />
+                <circle r="3" fill="#2563eb" />
+              </g>
+              <g transform="translate(601 93)">
+                <path d="M0 -18 C-12 -18 -21 -9 -21 3 C-21 20 0 38 0 38 C0 38 21 20 21 3 C21 -9 12 -18 0 -18Z" fill="#2563eb" />
+                <circle cy="3" r="7" fill="#ffffff" />
+              </g>
+
+              <g transform="translate(54 426)">
+                <rect width="146" height="50" rx="12" fill="#ffffff" stroke="#e4e4e7" />
+                <text x="16" y="20" fill="#71717a" fontSize="11" fontWeight="600" letterSpacing="1">START</text>
+                <text x="16" y="39" fill="#18181b" fontSize="15" fontWeight="600">Newtown</text>
+              </g>
+              <g transform="translate(337 260)">
+                <rect width="142" height="42" rx="11" fill="#ffffff" stroke="#e4e4e7" />
+                <text x="71" y="26" fill="#27272a" fontSize="14" fontWeight="600" textAnchor="middle">Central Station</text>
+              </g>
+              <g transform="translate(484 16)">
+                <rect width="188" height="52" rx="12" fill="#ffffff" stroke="#dbeafe" />
+                <text x="16" y="21" fill="#2563eb" fontSize="11" fontWeight="600" letterSpacing="1">DESTINATION</text>
+                <text x="16" y="41" fill="#18181b" fontSize="15" fontWeight="600">UTS Library</text>
+              </g>
+              <g transform="translate(255 326)">
+                <rect width="78" height="36" rx="18" fill="#2563eb" />
+                <text x="39" y="23" fill="#ffffff" fontSize="13" fontWeight="700" textAnchor="middle">22 min</text>
+              </g>
+
+              <g fill="#9ca3af" fontSize="12" fontWeight="500">
+                <text x="25" y="93">Camperdown</text>
+                <text x="489" y="156">Ultimo</text>
+                <text x="548" y="368">Haymarket</text>
+                <text x="210" y="472">Erskineville</text>
+              </g>
+            </svg>
+          </section>
         </div>
 
         <div className="mt-8 flex flex-col-reverse gap-3 sm:flex-row sm:justify-between"><Link href="/meetups/confirmed" className="rounded-lg border border-zinc-300 px-5 py-2.5 text-center text-sm font-medium text-zinc-700 hover:bg-white">← Back to meeting</Link><button type="button" onClick={() => setFeedback("Maps preview ready — external navigation is disabled in this frontend demo.")} className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-700">Open in Maps ↗</button></div><p role="status" className="mt-3 text-right text-sm text-blue-700">{feedback}</p>
