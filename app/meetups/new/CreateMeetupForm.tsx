@@ -119,10 +119,11 @@ export function CreateMeetupForm({
           onSubmit={handleSubmit}
           className="mt-8 rounded-2xl border border-zinc-200 bg-white p-8"
         >
-          <label className="block text-sm font-medium text-zinc-900">
+          <label htmlFor="meetup-name" className="block text-sm font-medium text-zinc-900">
             Meetup name
           </label>
           <input
+            id="meetup-name"
             type="text"
             value={name}
             onChange={(event) => {
@@ -170,10 +171,11 @@ export function CreateMeetupForm({
             </p>
             <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label className="block text-sm text-zinc-600">
+                <label htmlFor="earliest-start" className="block text-sm text-zinc-600">
                   Earliest possible start
                 </label>
                 <input
+                  id="earliest-start"
                   type="datetime-local"
                   value={earliestStart}
                   min={initialEarliestStart}
@@ -182,10 +184,11 @@ export function CreateMeetupForm({
                 />
               </div>
               <div>
-                <label className="block text-sm text-zinc-600">
+                <label htmlFor="latest-end" className="block text-sm text-zinc-600">
                   Latest possible end
                 </label>
                 <input
+                  id="latest-end"
                   type="datetime-local"
                   value={latestEnd}
                   min={earliestStart}
