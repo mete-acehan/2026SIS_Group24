@@ -1,6 +1,6 @@
 import type { GeocodedLocation } from "./location";
 import type { ParticipantInput, ParticipantLocation } from "./participant";
-import type { TransportMode, TravelEstimate } from "./travel";
+import type { TransportMode, TravelEstimate, TravelStats } from "./travel";
 
 export type ActivityCategory = "coffee" | "food" | "activities" | "other";
 
@@ -23,7 +23,9 @@ export type MeetingPointCandidate = {
   name: string;
   location: GeocodedLocation;
   fairnessScore?: number;
+  // Same order as MidpointResponse.participants.
   travelEstimates?: TravelEstimate[];
+  travelStats?: TravelStats;
 };
 
 export type MidpointResponse = {

@@ -5,6 +5,8 @@ export type Coordinates = {
 
 export type LocationInput = {
   query: string;
+  // Pre-resolved coordinates skip geocoding; `query` is then used as the label.
+  coordinates?: Coordinates;
 };
 
 export type GeocodedLocation = {

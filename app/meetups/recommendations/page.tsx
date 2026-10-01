@@ -1,76 +1,60 @@
 "use client";
 
-import { useState } from "react";
+import dynamic from "next/dynamic";
+import { useEffect, useMemo, useState } from "react";
+import type { MapFocus, MapMember, MapVenue } from "@/components/map/MeetupMap";
+import { DEMO_MEETUP_MEMBERS, type MeetupMember } from "@/lib/meetups/fixtures";
+import type { MeetingPointCandidate, MidpointResponse } from "@/types/midpoint";
 import { MeetupHeader } from "../_components/meetup-header";
 
-type Venue = {
-  rank: number;
-  name: string;
-  address: string;
-  time: string;
-  score: number;
-  avgTravel: string;
-  longestTravel: string;
-  availability: string;
-  allAvailable: boolean;
-  tags: string[];
-  position: { top: string; left: string };
-};
+// MapLibre needs `window`, so the map is only rendered in the browser.
+const MeetupMap = dynamic(() => import("@/components/map/MeetupMap"), {
+  ssr: false,
+  loading: () => (
+    <div className="absolute inset-0 animate-pulse bg-zinc-100 dark:bg-zinc-900" />
+  ),
+});
 
-const VENUES: Venue[] = [
-  {
-    rank: 1,
-    name: "UTS Library",
-    address: "Building 6, UTS City Campus",
-    time: "Tuesday · 4:30 PM",
-    score: 92,
-    avgTravel: "24 min",
-    longestTravel: "31 min",
-    availability: "Everyone available",
-    allAvailable: true,
-    tags: ["Free", "Wi-Fi", "Study space", "Power outlets"],
-    position: { top: "42%", left: "37%" },
-  },
-  {
-    rank: 2,
-    name: "Strathfield Library",
-    address: "Albert Rd, Strathfield NSW",
-    time: "Wednesday · 2:00 PM",
-    score: 87,
-    avgTravel: "28 min",
-    longestTravel: "42 min",
-    availability: "5 of 6 available",
-    allAvailable: false,
-    tags: ["Free", "Wi-Fi", "Quiet"],
-    position: { top: "60%", left: "60%" },
-  },
-  {
-    rank: 3,
-    name: "Burwood Library",
-    address: "2 Conder St, Burwood NSW",
-    time: "Thursday · 3:00 PM",
-    score: 82,
-    avgTravel: "31 min",
-    longestTravel: "47 min",
-    availability: "4 of 6 available",
-    allAvailable: false,
-    tags: ["Free", "Wi-Fi"],
-    position: { top: "70%", left: "25%" },
-  },
-];
+type LoadState =
+  | { status: "loading" }
+  | { status: "error"; message: string }
+  | { status: "ready"; data: MidpointResponse };
 
-const MEMBER_MARKERS = [
-  { initials: "AC", color: "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300", top: "13%", left: "12%" },
-  { initials: "MP", color: "bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300", top: "20%", left: "64%" },
-  { initials: "JS", color: "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300", top: "50%", left: "82%" },
-  { initials: "SL", color: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300", top: "78%", left: "15%" },
-  { initials: "PK", color: "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300", top: "92%", left: "51%" },
-  { initials: "TW", color: "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300", top: "89%", left: "86%" },
-];
+// Journeys within this many minutes of each other count as evenly spread.
+const EVEN_SPREAD_MINUTES = 15;
+
+async function fetchMeetingPoints(members: MeetupMember[]): Promise<MidpointResponse> {
+  const response = await fetch("/api/midpoint", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      participants: members.map((member) => ({
+        name: member.name,
+        location: member.location,
+      })),
+      preferences: { transportMode: "public_transport" },
+    }),
+  });
+  const body = await response.json();
+
+  if (!response.ok) {
+    throw new Error(body.error ?? "Could not load recommendations.");
+  }
+
+  return body as MidpointResponse;
+}
+
+function venueId(candidate: MeetingPointCandidate): string {
+  return candidate.location.sourceId ?? candidate.name;
+}
+
+function formatMinutes(minutes: number): string {
+  return `${Math.round(minutes)} min`;
+}
 
 function scoreColor(score: number) {
-  if (score >= 90) return "text-emerald-500";
-  if (score >= 85) return "text-blue-500";
+  if (score >= 75) return "text-emerald-500";
+  if (score >= 60) return "text-blue-500";
   return "text-amber-500";
 }
 
@@ -108,7 +92,22 @@ function ScoreRing({ score }: { score: number }) {
   );
 }
 
-function VenueCard({ venue, selected }: { venue: Venue; selected: boolean }) {
+function VenueCard({
+  venue,
+  rank,
+  members,
+  selected,
+  onSelect,
+}: {
+  venue: MeetingPointCandidate;
+  rank: number;
+  members: MeetupMember[];
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const stats = venue.travelStats;
+  const evenlySpread = stats !== undefined && stats.rangeMinutes <= EVEN_SPREAD_MINUTES;
+
   return (
     <div
       className={`rounded-2xl border bg-white p-5 dark:bg-zinc-950 ${
@@ -118,71 +117,78 @@ function VenueCard({ venue, selected }: { venue: Venue; selected: boolean }) {
       }`}
     >
       <div className="flex items-start justify-between">
-        <div className="flex items-start gap-3">
+        <button
+          type="button"
+          onClick={onSelect}
+          aria-pressed={selected}
+          className="flex items-start gap-3 text-left"
+        >
           <span className="mt-0.5 flex h-6 w-6 flex-none items-center justify-center rounded-full bg-zinc-100 text-xs font-medium text-zinc-600 dark:bg-zinc-900 dark:text-zinc-400">
-            {venue.rank}
+            {rank}
           </span>
           <div>
-            <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">
+            <h3 className="text-base font-semibold text-zinc-900 hover:text-blue-600 dark:text-zinc-50 dark:hover:text-blue-400">
               {venue.name}
             </h3>
             <p className="text-sm text-zinc-500 dark:text-zinc-400">
-              {venue.address}
-            </p>
-            <p className="text-sm text-zinc-500 dark:text-zinc-400">
-              {venue.time}
+              Transport hub · Show on map
             </p>
           </div>
-        </div>
+        </button>
         <div className="flex flex-col items-center">
-          <ScoreRing score={venue.score} />
+          <ScoreRing score={venue.fairnessScore ?? 0} />
           <span className="mt-1 text-[11px] font-medium tracking-wide text-zinc-400 dark:text-zinc-500">
             MeetScore
           </span>
         </div>
       </div>
 
-      <div className="mt-4 grid grid-cols-2 gap-3">
-        <div className="rounded-lg bg-zinc-50 px-3 py-2 dark:bg-zinc-900">
-          <p className="text-[11px] font-medium tracking-wide text-zinc-400 dark:text-zinc-500">
-            AVG TRAVEL
-          </p>
-          <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">
-            {venue.avgTravel}
-          </p>
-        </div>
-        <div className="rounded-lg bg-zinc-50 px-3 py-2 dark:bg-zinc-900">
-          <p className="text-[11px] font-medium tracking-wide text-zinc-400 dark:text-zinc-500">
-            LONGEST
-          </p>
-          <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">
-            {venue.longestTravel}
-          </p>
-        </div>
-      </div>
+      {stats && (
+        <>
+          <div className="mt-4 grid grid-cols-2 gap-3">
+            <div className="rounded-lg bg-zinc-50 px-3 py-2 dark:bg-zinc-900">
+              <p className="text-[11px] font-medium tracking-wide text-zinc-400 dark:text-zinc-500">
+                AVG TRAVEL
+              </p>
+              <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">
+                {formatMinutes(stats.averageMinutes)}
+              </p>
+            </div>
+            <div className="rounded-lg bg-zinc-50 px-3 py-2 dark:bg-zinc-900">
+              <p className="text-[11px] font-medium tracking-wide text-zinc-400 dark:text-zinc-500">
+                LONGEST
+              </p>
+              <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">
+                {formatMinutes(stats.maxMinutes)}
+              </p>
+            </div>
+          </div>
 
-      <p
-        className={`mt-3 flex items-center gap-1.5 text-sm font-medium ${
-          venue.allAvailable
-            ? "text-emerald-600 dark:text-emerald-400"
-            : "text-amber-600 dark:text-amber-400"
-        }`}
-      >
-        <span
-          className={`h-1.5 w-1.5 rounded-full ${
-            venue.allAvailable ? "bg-emerald-500" : "bg-amber-400"
-          }`}
-        />
-        {venue.availability}
-      </p>
+          <p
+            className={`mt-3 flex items-center gap-1.5 text-sm font-medium ${
+              evenlySpread
+                ? "text-emerald-600 dark:text-emerald-400"
+                : "text-amber-600 dark:text-amber-400"
+            }`}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                evenlySpread ? "bg-emerald-500" : "bg-amber-400"
+              }`}
+            />
+            Journeys within {formatMinutes(stats.rangeMinutes)} of each other
+          </p>
+        </>
+      )}
 
       <div className="mt-3 flex flex-wrap gap-2">
-        {venue.tags.map((tag) => (
+        {venue.travelEstimates?.map((estimate, index) => (
           <span
-            key={tag}
+            key={members[index]?.id ?? index}
+            title={members[index]?.name}
             className="rounded-full border border-zinc-200 px-2.5 py-1 text-xs text-zinc-600 dark:border-zinc-800 dark:text-zinc-400"
           >
-            {tag}
+            {members[index]?.initials} · {formatMinutes(estimate.durationMinutes)}
           </span>
         ))}
       </div>
@@ -205,9 +211,82 @@ function VenueCard({ venue, selected }: { venue: Venue; selected: boolean }) {
   );
 }
 
+function VenueCardSkeleton() {
+  return (
+    <div className="h-64 animate-pulse rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950" />
+  );
+}
+
 export default function RecommendationsPage() {
-  const [mapMode, setMapMode] = useState<"venue" | "members">("venue");
-  const topVenue = VENUES[0];
+  const members = DEMO_MEETUP_MEMBERS;
+  const [mapMode, setMapMode] = useState<MapFocus>("venue");
+  const [loadState, setLoadState] = useState<LoadState>({ status: "loading" });
+  const [requestId, setRequestId] = useState(0);
+  const [selectedVenueId, setSelectedVenueId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    fetchMeetingPoints(members).then(
+      (data) => {
+        if (!cancelled) setLoadState({ status: "ready", data });
+      },
+      (error: unknown) => {
+        if (!cancelled) {
+          setLoadState({
+            status: "error",
+            message: error instanceof Error ? error.message : "Could not load recommendations.",
+          });
+        }
+      },
+    );
+
+    return () => {
+      cancelled = true;
+    };
+  }, [members, requestId]);
+
+  const venues = useMemo(
+    () =>
+      loadState.status === "ready"
+        ? [loadState.data.recommendation, ...loadState.data.alternatives]
+        : [],
+    [loadState],
+  );
+
+  const mapMembers = useMemo<MapMember[]>(() => {
+    if (loadState.status !== "ready") return [];
+
+    return members.map((member, index) => ({
+      id: member.id,
+      name: member.name,
+      initials: member.initials,
+      avatarTone: member.avatarTone,
+      coordinates: loadState.data.participants[index].location.coordinates,
+    }));
+  }, [loadState, members]);
+
+  const mapVenues = useMemo<MapVenue[]>(
+    () =>
+      venues.map((venue, index) => ({
+        id: venueId(venue),
+        rank: index + 1,
+        name: venue.name,
+        coordinates: venue.location.coordinates,
+      })),
+    [venues],
+  );
+
+  const selectedVenue =
+    venues.find((venue) => venueId(venue) === selectedVenueId) ?? venues[0];
+  const usesEstimates = venues.some((venue) =>
+    venue.travelEstimates?.some((estimate) => estimate.source === "estimate"),
+  );
+
+  function retry() {
+    setLoadState({ status: "loading" });
+    setRequestId((id) => id + 1);
+  }
 
   return (
     <div className="flex min-h-screen flex-col bg-zinc-50 dark:bg-black">
@@ -223,7 +302,11 @@ export default function RecommendationsPage() {
               Meeting recommendations
             </h1>
             <p className="mt-2 text-zinc-500 dark:text-zinc-400">
-              Based on 4 of 6 responses. Results improve as more members submit.
+              Based on {members.length} members&apos; starting locations.
+              {loadState.status === "ready" &&
+                (usesEstimates
+                  ? " Travel times are approximate."
+                  : " Travel times from live TfNSW journeys.")}
             </p>
           </div>
           <button
@@ -236,22 +319,46 @@ export default function RecommendationsPage() {
 
         <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <div className="flex flex-col gap-4">
-            {VENUES.map((venue) => (
-              <VenueCard key={venue.name} venue={venue} selected={venue.rank === 1} />
+            {loadState.status === "loading" &&
+              [0, 1, 2].map((index) => <VenueCardSkeleton key={index} />)}
+
+            {loadState.status === "error" && (
+              <div className="rounded-2xl border border-red-200 bg-white p-5 dark:border-red-900 dark:bg-zinc-950">
+                <p className="text-sm font-medium text-red-600 dark:text-red-400">
+                  {loadState.message}
+                </p>
+                <button
+                  type="button"
+                  onClick={retry}
+                  className="mt-3 rounded-lg border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-900 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-100 dark:hover:bg-zinc-900"
+                >
+                  Try again
+                </button>
+              </div>
+            )}
+
+            {venues.map((venue, index) => (
+              <VenueCard
+                key={venueId(venue)}
+                venue={venue}
+                rank={index + 1}
+                members={members}
+                selected={venue === selectedVenue}
+                onSelect={() => setSelectedVenueId(venueId(venue))}
+              />
             ))}
           </div>
 
-          <div className="relative min-h-[520px] overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900">
-            <div
-              className="absolute inset-0"
-              style={{
-                backgroundImage:
-                  "linear-gradient(to right, rgba(0,0,0,0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(0,0,0,0.06) 1px, transparent 1px)",
-                backgroundSize: "64px 64px",
-              }}
+          <div className="relative min-h-[520px] overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-50 lg:sticky lg:top-6 lg:h-[calc(100vh-3rem)] dark:border-zinc-800 dark:bg-zinc-900">
+            <MeetupMap
+              members={mapMembers}
+              venues={mapVenues}
+              selectedVenueId={selectedVenue ? venueId(selectedVenue) : ""}
+              focus={mapMode}
+              onSelectVenue={setSelectedVenueId}
             />
 
-            <div className="absolute right-4 top-4 flex overflow-hidden rounded-full border border-zinc-200 bg-white text-xs font-medium shadow-sm dark:border-zinc-700 dark:bg-zinc-950">
+            <div className="absolute right-4 top-4 z-10 flex overflow-hidden rounded-full border border-zinc-200 bg-white text-xs font-medium shadow-sm dark:border-zinc-700 dark:bg-zinc-950">
               <button
                 type="button"
                 onClick={() => setMapMode("venue")}
@@ -278,47 +385,19 @@ export default function RecommendationsPage() {
               </button>
             </div>
 
-            <svg className="absolute inset-0 h-full w-full">
-              {MEMBER_MARKERS.map((member) => (
-                <line
-                  key={member.initials}
-                  x1={member.left}
-                  y1={member.top}
-                  x2={topVenue.position.left}
-                  y2={topVenue.position.top}
-                  stroke="currentColor"
-                  strokeWidth={1.5}
-                  strokeDasharray="4 4"
-                  className="text-blue-300 dark:text-blue-800"
-                />
-              ))}
-            </svg>
-
-            {MEMBER_MARKERS.map((member) => (
-              <span
-                key={member.initials}
-                style={{ top: member.top, left: member.left }}
-                className={`absolute flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full text-xs font-medium shadow-sm ${member.color}`}
-              >
-                {member.initials}
-              </span>
-            ))}
-
-            <span
-              style={{ top: topVenue.position.top, left: topVenue.position.left }}
-              className="absolute flex h-8 w-8 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-blue-600 bg-white dark:bg-zinc-950"
-            >
-              <span className="h-2.5 w-2.5 rounded-full bg-blue-600" />
-            </span>
-
-            <div className="absolute bottom-4 left-4 rounded-lg bg-white px-3 py-2 shadow-sm dark:bg-zinc-950">
-              <p className="text-sm font-medium text-zinc-900 dark:text-zinc-50">
-                {topVenue.name}
-              </p>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                {topVenue.time}
-              </p>
-            </div>
+            {selectedVenue && (
+              <div className="absolute left-4 top-4 z-10 rounded-lg bg-white px-3 py-2 shadow-sm dark:bg-zinc-950">
+                <p className="text-sm font-medium text-zinc-900 dark:text-zinc-50">
+                  {selectedVenue.name}
+                </p>
+                {selectedVenue.travelStats && (
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    Avg {formatMinutes(selectedVenue.travelStats.averageMinutes)} · longest{" "}
+                    {formatMinutes(selectedVenue.travelStats.maxMinutes)}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </main>

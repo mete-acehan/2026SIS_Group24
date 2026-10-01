@@ -83,11 +83,11 @@ export function validateGeocodeRequest(input: unknown): ValidationResult<Geocode
   return { ok: true, data: request };
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isCoordinates(value: unknown): value is Coordinates {
+export function isCoordinates(value: unknown): value is Coordinates {
   if (!isPlainObject(value)) {
     return false;
   }
