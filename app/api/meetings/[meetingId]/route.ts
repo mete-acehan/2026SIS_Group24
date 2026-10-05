@@ -13,7 +13,7 @@ export async function GET(
 ) {
   try {
     const { meetingId } = await params;
-    await authorizeMeeting(request, meetingId);
+    const capability = await authorizeMeeting(request, meetingId);
     const admin = getAdminClient();
 
     const [meetingResult, participantsResult, candidatesResult] = await Promise.all([
@@ -109,6 +109,8 @@ export async function GET(
         waiting: participants.filter((participant) => participant.responseStatus === "invited")
           .length,
       },
+      currentParticipantId:
+        capability.kind === "participant" ? capability.participantId : null,
       participants,
       recommendations: candidates.map((candidate) => {
         if (!isRecord(candidate.venue) || !isRecord(candidate.venue.location)) {
