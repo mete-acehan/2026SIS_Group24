@@ -6,12 +6,12 @@ import type {
 } from "@/types/prototype";
 
 export const DEMO_PARTICIPANTS: PrototypeParticipant[] = [
-  { id: "alex", name: "Alex Chen", initials: "AC", avatarClass: "bg-blue-100 text-blue-700", origin: "Newtown", status: "submitted" },
-  { id: "maya", name: "Maya Patel", initials: "MP", avatarClass: "bg-indigo-100 text-indigo-700", origin: "UTS City Campus", status: "submitted" },
-  { id: "jordan", name: "Jordan Smith", initials: "JS", avatarClass: "bg-rose-100 text-rose-700", origin: "Parramatta", status: "submitted" },
-  { id: "sam", name: "Sam Lee", initials: "SL", avatarClass: "bg-emerald-100 text-emerald-700", origin: "Pyrmont", status: "submitted" },
-  { id: "priya", name: "Priya Kumar", initials: "PK", avatarClass: "bg-amber-100 text-amber-700", origin: "Glebe", status: "waiting" },
-  { id: "tom", name: "Tom Wilson", initials: "TW", avatarClass: "bg-red-100 text-red-700", origin: "Marrickville", status: "waiting" },
+  { id: "alex", name: "Alex Chen", initials: "AC", avatarClass: "bg-blue-100 text-blue-700", origin: "Newtown", coordinates: { latitude: -33.8978, longitude: 151.1794 }, status: "submitted" },
+  { id: "maya", name: "Maya Patel", initials: "MP", avatarClass: "bg-indigo-100 text-indigo-700", origin: "UTS City Campus", coordinates: { latitude: -33.8832, longitude: 151.2005 }, status: "submitted" },
+  { id: "jordan", name: "Jordan Smith", initials: "JS", avatarClass: "bg-rose-100 text-rose-700", origin: "Parramatta", coordinates: { latitude: -33.8173, longitude: 151.0047 }, status: "submitted" },
+  { id: "sam", name: "Sam Lee", initials: "SL", avatarClass: "bg-emerald-100 text-emerald-700", origin: "Pyrmont", coordinates: { latitude: -33.8705, longitude: 151.1945 }, status: "submitted" },
+  { id: "priya", name: "Priya Kumar", initials: "PK", avatarClass: "bg-amber-100 text-amber-700", origin: "Glebe", coordinates: { latitude: -33.8791, longitude: 151.1858 }, status: "waiting" },
+  { id: "tom", name: "Tom Wilson", initials: "TW", avatarClass: "bg-red-100 text-red-700", origin: "Marrickville", coordinates: { latitude: -33.9112, longitude: 151.1555 }, status: "waiting" },
 ];
 
 const SCORE_FACTORS: ScoreFactor[] = [
@@ -37,7 +37,7 @@ export const DEMO_RECOMMENDATIONS: Recommendation[] = [
     availabilityLabel: "Everyone available",
     allAvailable: true,
     tags: ["Free", "Wi-Fi", "Study space", "Power outlets"],
-    mapPosition: { top: "42%", left: "42%" },
+    coordinates: { latitude: -33.8837, longitude: 151.1999 },
     journeys: [
       { participantId: "alex", origin: "Newtown", transport: "public-transport", minutes: 22 },
       { participantId: "maya", origin: "UTS City Campus", transport: "walking", minutes: 4 },
@@ -63,7 +63,7 @@ export const DEMO_RECOMMENDATIONS: Recommendation[] = [
     availabilityLabel: "5 of 6 available",
     allAvailable: false,
     tags: ["Free", "Wi-Fi", "Quiet"],
-    mapPosition: { top: "62%", left: "67%" },
+    coordinates: { latitude: -33.8665, longitude: 151.0817 },
     journeys: [
       { participantId: "alex", origin: "Newtown", transport: "public-transport", minutes: 25 },
       { participantId: "maya", origin: "UTS City Campus", transport: "public-transport", minutes: 31 },
@@ -89,7 +89,7 @@ export const DEMO_RECOMMENDATIONS: Recommendation[] = [
     availabilityLabel: "4 of 6 available",
     allAvailable: false,
     tags: ["Free", "Wi-Fi"],
-    mapPosition: { top: "72%", left: "28%" },
+    coordinates: { latitude: -33.8762, longitude: 151.1040 },
     journeys: [
       { participantId: "alex", origin: "Newtown", transport: "public-transport", minutes: 31 },
       { participantId: "maya", origin: "UTS City Campus", transport: "public-transport", minutes: 36 },
