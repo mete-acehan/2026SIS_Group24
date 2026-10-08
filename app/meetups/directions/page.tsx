@@ -6,29 +6,151 @@ import { useState } from "react";
 import { MeetupHeader } from "../_components/meetup-header";
 import { useMeetupFlow } from "../_state/MeetupFlowProvider";
 
+const ORIGIN = { lat: -33.8688, lon: 151.2093 };
+const DESTINATION = { lat: -33.883, lon: 151.2 };
+
+type WalkingRoute = {
+  distanceKilometers: number;
+  durationSeconds: number;
+  maneuvers: { instruction: string; durationSeconds?: number }[];
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseWalkingRoute(value: unknown): WalkingRoute {
+  if (!isRecord(value) || !isRecord(value.trip) || !isRecord(value.trip.summary)) {
+    throw new Error("Valhalla returned an invalid route response.");
+  }
+
+  const { length, time } = value.trip.summary;
+  if (
+    typeof length !== "number" ||
+    !Number.isFinite(length) ||
+    length < 0 ||
+    typeof time !== "number" ||
+    !Number.isFinite(time) ||
+    time < 0
+  ) {
+    throw new Error("Valhalla returned an invalid route summary.");
+  }
+
+  const legs = Array.isArray(value.trip.legs) ? value.trip.legs : [];
+  const maneuvers = legs.flatMap((leg) => {
+    if (!isRecord(leg) || !Array.isArray(leg.maneuvers)) return [];
+
+    return leg.maneuvers.flatMap((maneuver) => {
+      if (
+        !isRecord(maneuver) ||
+        typeof maneuver.instruction !== "string" ||
+        maneuver.instruction.trim().length === 0
+      ) {
+        return [];
+      }
+
+      return [{
+        instruction: maneuver.instruction,
+        ...(typeof maneuver.time === "number" &&
+        Number.isFinite(maneuver.time) &&
+        maneuver.time >= 0
+          ? { durationSeconds: maneuver.time }
+          : {}),
+      }];
+    });
+  });
+
+  return {
+    distanceKilometers: length,
+    durationSeconds: time,
+    maneuvers,
+  };
+}
+
+function formatDuration(seconds: number) {
+  const totalMinutes = Math.round(seconds / 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  return `${minutes} min`;
+}
+
 export default function DirectionsPage() {
   const { state } = useMeetupFlow();
   const [feedback, setFeedback] = useState("");
+  const [route, setRoute] = useState<WalkingRoute | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const recommendation = state.recommendations.find((item) => item.id === (state.confirmedRecommendationId ?? state.selectedRecommendationId)) ?? state.recommendations[0];
   const currentJourney = recommendation.journeys.find((journey) => journey.participantId === state.currentParticipantId) ?? recommendation.journeys[0];
+
+  async function calculateWalkingRoute() {
+    setLoading(true);
+    setError(null);
+    setRoute(null);
+
+    try {
+      const response = await fetch("/api/route", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          origin: ORIGIN,
+          destination: DESTINATION,
+          mode: "pedestrian",
+        }),
+      });
+      const data: unknown = await response.json();
+
+      if (!response.ok) {
+        const message =
+          isRecord(data) && typeof data.error === "string"
+            ? data.error
+            : "Unable to calculate walking route.";
+        throw new Error(message);
+      }
+
+      setRoute(parseWalkingRoute(data));
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to calculate walking route.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
 
   return (
     <div className="min-h-screen bg-zinc-50">
       <MeetupHeader backHref="/meetups/confirmed" />
       <main className="mx-auto w-full max-w-5xl px-5 py-8 sm:px-8 sm:py-10">
-        <p className="text-sm font-semibold tracking-wide text-blue-600">{state.draft.name.toUpperCase()}</p><h1 className="mt-1 text-3xl font-semibold text-zinc-900">Directions to your meetup</h1><p className="mt-2 text-zinc-500">A presentation-ready route using the current demo participant&apos;s fixture location.</p>
-        <div className="mt-7 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-amber-900"><strong>Leave by 4:08 PM</strong><span className="block text-sm text-amber-700 sm:ml-2 sm:inline">to arrive comfortably before the 4:30 PM start.</span></div>
+        <p className="text-sm font-semibold tracking-wide text-blue-600">{state.draft.name.toUpperCase()}</p><h1 className="mt-1 text-3xl font-semibold text-zinc-900">Directions to your meetup</h1><p className="mt-2 text-zinc-500">Calculate a walking route from Newtown to UTS Library.</p>
+        <div className="mt-7 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-amber-900"><strong>{route ? `Walking time: ${formatDuration(route.durationSeconds)}` : "Walking route not calculated"}</strong><span className="block text-sm text-amber-700 sm:ml-2 sm:inline">{route ? "Estimated by Valhalla; allow extra time for delays." : "Calculate a route to see the current travel time and distance."}</span></div>
+        <div className="mt-5">
+          <button
+            type="button"
+            onClick={calculateWalkingRoute}
+            disabled={loading}
+            className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-400"
+          >
+            {loading ? "Calculating route..." : "Calculate walking route"}
+          </button>
+          {loading ? <p role="status" className="mt-2 text-sm text-zinc-600">Calculating walking route with Valhalla…</p> : null}
+          {error ? <p role="alert" className="mt-2 text-sm text-red-700">{error}</p> : null}
+        </div>
 
         <div className="mt-5 grid gap-6 lg:grid-cols-[.72fr_1.28fr]">
           <div className="space-y-5">
-            <section className="rounded-2xl border border-zinc-200 bg-white p-5 sm:p-6"><div className="flex gap-4"><div className="flex flex-col items-center"><span className="mt-1 h-3 w-3 rounded-full border-2 border-blue-600 bg-white" /><span className="h-14 w-px bg-blue-200" /><span className="h-3 w-3 rounded-sm bg-blue-600" /></div><div className="flex-1"><div><p className="text-xs font-medium tracking-wide text-zinc-400">FROM</p><p className="font-medium text-zinc-900">{currentJourney.origin}</p></div><div className="mt-7"><p className="text-xs font-medium tracking-wide text-zinc-400">TO</p><p className="font-medium text-zinc-900">{recommendation.name}</p><p className="text-sm text-zinc-500">{recommendation.address}</p></div></div></div><dl className="mt-6 grid grid-cols-3 gap-2 text-center"><div className="rounded-xl bg-zinc-50 p-3"><dt className="text-xs text-zinc-500">Travel</dt><dd className="mt-1 text-sm font-semibold text-zinc-900">Train</dd></div><div className="rounded-xl bg-zinc-50 p-3"><dt className="text-xs text-zinc-500">Time</dt><dd className="mt-1 text-sm font-semibold text-zinc-900">{currentJourney.minutes} min</dd></div><div className="rounded-xl bg-zinc-50 p-3"><dt className="text-xs text-zinc-500">Distance</dt><dd className="mt-1 text-sm font-semibold text-zinc-900">7.4 km</dd></div></dl></section>
-            <section aria-labelledby="steps-heading" className="rounded-2xl border border-zinc-200 bg-white p-5"><h2 id="steps-heading" className="font-semibold text-zinc-900">Route steps</h2><ol className="mt-4 space-y-4 text-sm"><li className="flex gap-3"><span className="font-semibold text-blue-600">1</span><div><p className="font-medium text-zinc-800">Walk to Newtown Station</p><p className="text-zinc-500">4 minutes</p></div></li><li className="flex gap-3"><span className="font-semibold text-blue-600">2</span><div><p className="font-medium text-zinc-800">Train to Central Station</p><p className="text-zinc-500">10 minutes</p></div></li><li className="flex gap-3"><span className="font-semibold text-blue-600">3</span><div><p className="font-medium text-zinc-800">Walk to UTS Library</p><p className="text-zinc-500">8 minutes</p></div></li></ol></section>
+            <section className="rounded-2xl border border-zinc-200 bg-white p-5 sm:p-6"><div className="flex gap-4"><div className="flex flex-col items-center"><span className="mt-1 h-3 w-3 rounded-full border-2 border-blue-600 bg-white" /><span className="h-14 w-px bg-blue-200" /><span className="h-3 w-3 rounded-sm bg-blue-600" /></div><div className="flex-1"><div><p className="text-xs font-medium tracking-wide text-zinc-400">FROM</p><p className="font-medium text-zinc-900">{currentJourney.origin}</p></div><div className="mt-7"><p className="text-xs font-medium tracking-wide text-zinc-400">TO</p><p className="font-medium text-zinc-900">{recommendation.name}</p><p className="text-sm text-zinc-500">{recommendation.address}</p></div></div></div><dl className="mt-6 grid grid-cols-3 gap-2 text-center"><div className="rounded-xl bg-zinc-50 p-3"><dt className="text-xs text-zinc-500">Travel</dt><dd className="mt-1 text-sm font-semibold text-zinc-900">Walking</dd></div><div className="rounded-xl bg-zinc-50 p-3"><dt className="text-xs text-zinc-500">Time</dt><dd className="mt-1 text-sm font-semibold text-zinc-900">{route ? formatDuration(route.durationSeconds) : "Not calculated"}</dd></div><div className="rounded-xl bg-zinc-50 p-3"><dt className="text-xs text-zinc-500">Distance</dt><dd className="mt-1 text-sm font-semibold text-zinc-900">{route ? `${route.distanceKilometers.toFixed(2)} km` : "Not calculated"}</dd></div></dl></section>
+            <section aria-labelledby="steps-heading" className="rounded-2xl border border-zinc-200 bg-white p-5"><h2 id="steps-heading" className="font-semibold text-zinc-900">Route steps</h2>{loading ? <p role="status" className="mt-4 text-sm text-zinc-500">Loading route steps…</p> : route?.maneuvers.length ? <ol className="mt-4 space-y-4 text-sm">{route.maneuvers.map((maneuver, index) => <li key={`${index}-${maneuver.instruction}`} className="flex gap-3"><span className="font-semibold text-blue-600">{index + 1}</span><div><p className="font-medium text-zinc-800">{maneuver.instruction}</p>{maneuver.durationSeconds !== undefined ? <p className="text-zinc-500">{formatDuration(maneuver.durationSeconds)}</p> : null}</div></li>)}</ol> : <p className="mt-4 text-sm text-zinc-500">{route ? "Steps are unavailable for this route." : "Calculate a route to load its steps."}</p>}</section>
           </div>
 
-          <section aria-label="Route map preview" className="relative min-h-[360px] overflow-hidden rounded-2xl border border-zinc-200 bg-[#f4f7f3] sm:min-h-[440px] lg:min-h-[480px]">
+          <section aria-label="Illustrative route map preview; it does not show the Valhalla route" className="relative min-h-[360px] overflow-hidden rounded-2xl border border-zinc-200 bg-[#f4f7f3] sm:min-h-[440px] lg:min-h-[480px]">
             <svg aria-labelledby="route-map-title route-map-description" className="absolute inset-0 h-full w-full" role="img" viewBox="0 0 720 520" preserveAspectRatio="xMidYMid slice">
-              <title id="route-map-title">Public transport route from Newtown to UTS Library</title>
-              <desc id="route-map-description">A 22 minute route from Newtown through Central Station to UTS Library.</desc>
+              <title id="route-map-title">Illustrative map from Newtown to UTS Library</title>
+              <desc id="route-map-description">Illustration only; this map does not show the calculated Valhalla walking route.</desc>
 
               <rect width="720" height="520" fill="#f4f7f3" />
               <path d="M-30 112 C126 64 242 83 357 142 C478 204 578 196 760 118" fill="none" stroke="#dfe8df" strokeWidth="72" />
@@ -95,6 +217,7 @@ export default function DirectionsPage() {
                 <text x="210" y="472">Erskineville</text>
               </g>
             </svg>
+            <p className="absolute bottom-3 left-3 rounded-lg bg-white/90 px-3 py-2 text-xs font-medium text-zinc-700 shadow-sm">Illustrative map — not the calculated Valhalla route.</p>
           </section>
         </div>
 
