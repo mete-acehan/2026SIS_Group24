@@ -1,3 +1,5 @@
+import type { Coordinates } from "@/types/location";
+
 export type MeetupPurpose =
   | "group-study"
   | "assignment-work"
@@ -23,6 +25,7 @@ export type PrototypeParticipant = {
   initials: string;
   avatarClass: string;
   origin: string;
+  coordinates: Coordinates;
   status: ParticipantStatus;
 };
 
@@ -73,7 +76,7 @@ export type Recommendation = {
   availabilityLabel: string;
   allAvailable: boolean;
   tags: string[];
-  mapPosition: { top: string; left: string };
+  coordinates: Coordinates;
   journeys: ParticipantJourney[];
   scoreFactors: ScoreFactor[];
 };

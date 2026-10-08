@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -7,8 +8,12 @@ import { useState } from "react";
 import type { Recommendation } from "@/types/prototype";
 
 import { MeetupHeader } from "../_components/meetup-header";
-import { Avatar, ScoreRing } from "../_components/prototype-ui";
+import { ScoreRing } from "../_components/prototype-ui";
+import type { MapMode } from "../_components/recommendations-map";
 import { useMeetupFlow } from "../_state/MeetupFlowProvider";
+
+// MapLibre needs `window`, so only render the map in the browser.
+const RecommendationsMap = dynamic(() => import("../_components/recommendations-map"), { ssr: false });
 
 function VenueCard({ venue, selected, onBreakdown, onVote }: { venue: Recommendation; selected: boolean; onBreakdown: () => void; onVote: () => void }) {
   return (
@@ -28,7 +33,7 @@ function VenueCard({ venue, selected, onBreakdown, onVote }: { venue: Recommenda
 export default function RecommendationsPage() {
   const router = useRouter();
   const { state, dispatch } = useMeetupFlow();
-  const [mapMode, setMapMode] = useState<"venue" | "members">("venue");
+  const [mapMode, setMapMode] = useState<MapMode>("venue");
   const selected = state.recommendations.find((venue) => venue.id === state.selectedRecommendationId) ?? state.recommendations[0];
   const submittedCount = state.participants.filter((member) => member.status === "submitted").length;
 
@@ -47,10 +52,8 @@ export default function RecommendationsPage() {
         <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
           <div className="flex flex-col gap-4">{state.recommendations.map((venue) => <VenueCard key={venue.id} venue={venue} selected={venue.id === selected.id} onBreakdown={() => selectAndGo(venue.id, "breakdown")} onVote={() => selectAndGo(venue.id, "vote")} />)}</div>
           <section aria-label="Recommendation map preview" className="relative min-h-[520px] overflow-hidden rounded-2xl border border-zinc-200 bg-[#f4f7f8] lg:sticky lg:top-5 lg:h-[calc(100vh-3rem)] lg:max-h-[720px]">
-            <div className="absolute inset-0 opacity-50" style={{ backgroundImage: "linear-gradient(to right, rgba(90,120,135,.12) 1px, transparent 1px), linear-gradient(to bottom, rgba(90,120,135,.12) 1px, transparent 1px)", backgroundSize: "64px 64px" }} />
-            <div className="absolute left-[12%] top-[22%] h-1 w-3/4 rotate-12 rounded-full bg-white shadow-[0_0_0_1px_#dfe6ea]" /><div className="absolute left-[28%] top-[8%] h-3/4 w-1 -rotate-12 rounded-full bg-white shadow-[0_0_0_1px_#dfe6ea]" />
+            <RecommendationsMap mode={mapMode} participants={state.participants} recommendations={state.recommendations} selectedId={selected.id} onSelect={(recommendationId) => dispatch({ type: "select-recommendation", recommendationId })} />
             <div className="absolute right-4 top-4 z-10 flex overflow-hidden rounded-full border border-zinc-200 bg-white text-xs font-medium shadow-sm"><button type="button" aria-pressed={mapMode === "venue"} onClick={() => setMapMode("venue")} className={`px-3 py-2 ${mapMode === "venue" ? "bg-zinc-100 text-zinc-900" : "text-zinc-500"}`}>Venue</button><button type="button" aria-pressed={mapMode === "members"} onClick={() => setMapMode("members")} className={`px-3 py-2 ${mapMode === "members" ? "bg-zinc-100 text-zinc-900" : "text-zinc-500"}`}>Members</button></div>
-            {mapMode === "venue" ? state.recommendations.map((venue) => <button key={venue.id} type="button" onClick={() => dispatch({ type: "select-recommendation", recommendationId: venue.id })} style={{ top: venue.mapPosition.top, left: venue.mapPosition.left }} className={`absolute z-10 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 bg-white shadow ${selected.id === venue.id ? "border-blue-600" : "border-zinc-400"}`} aria-label={`Select ${venue.name}`}><span className={`h-2.5 w-2.5 rounded-full ${selected.id === venue.id ? "bg-blue-600" : "bg-zinc-400"}`} /></button>) : state.participants.map((member, index) => <span key={member.id} style={{ top: `${18 + (index % 3) * 30}%`, left: `${16 + Math.floor(index / 3) * 62}%` }} className="absolute z-10 -translate-x-1/2 -translate-y-1/2"><Avatar participant={member} size="sm" /></span>)}
             <div className="absolute bottom-4 left-4 right-4 z-10 rounded-xl bg-white p-3 shadow-sm"><p className="font-medium text-zinc-900">{mapMode === "venue" ? selected.name : "Member starting points"}</p><p className="text-xs text-zinc-500">{mapMode === "venue" ? `${selected.dayLabel} · ${selected.startTime}` : "Fixture locations used for the demo comparison"}</p></div>
           </section>
         </div>
