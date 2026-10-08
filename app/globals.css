@@ -41,6 +41,16 @@ button:focus-visible {
   outline-offset: 3px;
 }
 
+.travel-range {
+  height: 2rem;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.travel-range:active {
+  cursor: grabbing;
+}
+
 .response-progress {
   display: block;
   width: 100%;

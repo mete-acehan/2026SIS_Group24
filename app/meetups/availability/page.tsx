@@ -18,6 +18,9 @@ export default function AvailabilityPage() {
   const router = useRouter();
   const { state, dispatch } = useMeetupFlow();
   const selectedCount = state.selectedAvailability.length;
+  const desktopGridStyle = {
+    gridTemplateColumns: `5rem repeat(${state.availabilityDays.length}, minmax(0, 1fr))`,
+  };
 
   function toggle(dayId: string, time: string) {
     dispatch({ type: "toggle-availability", slotId: `${dayId}-${time}` });
@@ -37,12 +40,12 @@ export default function AvailabilityPage() {
         </div>
 
         <section aria-label="Availability time grid" className="mt-7 hidden overflow-hidden rounded-2xl border border-zinc-200 bg-white sm:block">
-          <div className="grid grid-cols-[5rem_repeat(5,minmax(0,1fr))] border-b border-zinc-200 bg-zinc-50">
+          <div className="grid border-b border-zinc-200 bg-zinc-50" style={desktopGridStyle}>
             <div className="p-3" />
             {state.availabilityDays.map((day) => <div key={day.id} className="border-l border-zinc-200 p-3 text-center"><p className="text-sm font-semibold text-zinc-900">{day.weekday}</p><p className="text-xs text-zinc-500">{day.date}</p></div>)}
           </div>
           {TIMES.map((time) => (
-            <div key={time} className="grid grid-cols-[5rem_repeat(5,minmax(0,1fr))] border-b border-zinc-100 last:border-0">
+            <div key={time} className="grid border-b border-zinc-100 last:border-0" style={desktopGridStyle}>
               <div className="flex items-center justify-center px-2 text-xs text-zinc-500">{displayTime(time)}</div>
               {state.availabilityDays.map((day) => {
                 const slotId = `${day.id}-${time}`;

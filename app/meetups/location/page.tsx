@@ -19,7 +19,7 @@ const LOCATIONS: { type: LocationType; label: string; detail: string; icon: stri
   { type: "home", label: "Home", detail: "Newtown", icon: "⌂" },
   { type: "work", label: "Work", detail: "Sydney CBD", icon: "▦" },
   { type: "campus", label: "Campus", detail: "UTS City Campus", icon: "◇" },
-  { type: "other", label: "Other", detail: "Choose later", icon: "+" },
+  { type: "other", label: "Other", detail: "Enter an address", icon: "+" },
 ];
 
 const TRANSPORTS: { id: TransportMode; label: string; icon: string }[] = [
@@ -33,6 +33,7 @@ export default function LocationPage() {
   const router = useRouter();
   const { state, dispatch } = useMeetupFlow();
   const [locations, setLocations] = useState<LocationSelection[]>(state.locations);
+  const [error, setError] = useState("");
 
   function selectionFor(dayId: string) {
     return locations.find((location) => location.dayId === dayId) ?? {
@@ -46,10 +47,16 @@ export default function LocationPage() {
   function update(dayId: string, patch: Partial<LocationSelection>) {
     const next = { ...selectionFor(dayId), ...patch };
     setLocations((current) => [...current.filter((location) => location.dayId !== dayId), next]);
+    if (error) setError("");
   }
 
   function continueFlow() {
-    dispatch({ type: "save-locations", locations: DAYS.map((day) => selectionFor(day.id)) });
+    const nextLocations = DAYS.map((day) => selectionFor(day.id));
+    if (nextLocations.some((location) => location.locationType === "other" && !location.label.trim())) {
+      setError("Enter an address for each custom starting location.");
+      return;
+    }
+    dispatch({ type: "save-locations", locations: nextLocations });
     router.push("/meetups/preferences");
   }
 
@@ -69,8 +76,8 @@ export default function LocationPage() {
                 <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between"><h2 id={`${day.id}-heading`} className="font-semibold text-zinc-900">{day.label}</h2><span className="text-sm text-blue-700">Available {day.availability}</span></div>
                 <fieldset className="mt-5"><legend className="text-xs font-semibold tracking-wide text-zinc-500">YOUR LOCATION</legend><div className="mt-2 grid grid-cols-2 gap-3 lg:grid-cols-4">{LOCATIONS.map((option) => {
                   const active = selected.locationType === option.type;
-                  return <button key={option.type} type="button" aria-pressed={active} onClick={() => update(day.id, { locationType: option.type, label: option.detail })} className={`min-h-20 rounded-xl border p-3 text-left ${active ? "border-blue-500 bg-blue-50" : "border-zinc-200 hover:border-zinc-300"}`}><span className="text-lg text-blue-600">{option.icon}</span><span className="mt-1 block text-sm font-semibold text-zinc-900">{option.label}</span><span className="block text-xs text-zinc-500">{option.detail}</span></button>;
-                })}</div></fieldset>
+                  return <button key={option.type} type="button" aria-pressed={active} onClick={() => update(day.id, { locationType: option.type, label: option.type === "other" ? (selected.locationType === "other" ? selected.label : "") : option.detail })} className={`min-h-20 rounded-xl border p-3 text-left ${active ? "border-blue-500 bg-blue-50" : "border-zinc-200 hover:border-zinc-300"}`}><span className="text-lg text-blue-600">{option.icon}</span><span className="mt-1 block text-sm font-semibold text-zinc-900">{option.label}</span><span className="block text-xs text-zinc-500">{option.detail}</span></button>;
+                })}</div>{selected.locationType === "other" ? <div className="mt-3"><label htmlFor={`${day.id}-custom-location`} className="block text-sm text-zinc-600">Starting address</label><input id={`${day.id}-custom-location`} type="text" value={selected.label} onChange={(event) => update(day.id, { label: event.target.value })} placeholder="Enter a suburb or address" aria-invalid={Boolean(error) && !selected.label.trim()} aria-describedby={error ? "location-form-error" : undefined} className="mt-2 w-full rounded-lg border border-zinc-300 px-4 py-2.5 text-zinc-900 placeholder:text-zinc-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500" /></div> : null}</fieldset>
                 <fieldset className="mt-5"><legend className="text-xs font-semibold tracking-wide text-zinc-500">HOW WILL YOU TRAVEL?</legend><div className="mt-2 grid grid-cols-2 gap-2 lg:grid-cols-4">{TRANSPORTS.map((option) => {
                   const active = selected.transport === option.id;
                   return <button key={option.id} type="button" aria-pressed={active} onClick={() => update(day.id, { transport: option.id })} className={`min-h-11 rounded-lg border px-3 py-2 text-sm font-medium ${active ? "border-blue-500 bg-blue-50 text-blue-700" : "border-zinc-200 text-zinc-700 hover:border-zinc-300"}`}><span aria-hidden="true" className="mr-1.5">{option.icon}</span>{option.label}</button>;
@@ -79,6 +86,8 @@ export default function LocationPage() {
             );
           })}
         </div>
+
+        {error ? <p id="location-form-error" role="alert" className="mt-6 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p> : null}
 
         <div className="mt-8 flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
           <Link href="/meetups/availability" className="rounded-lg border border-zinc-300 px-5 py-2.5 text-center text-sm font-medium text-zinc-700 hover:bg-white">← Back</Link>

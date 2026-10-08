@@ -14,6 +14,7 @@ import type {
   MeetingPreferences,
   MeetupDraft,
   MeetupFlowState,
+  AvailabilityDay,
   ParticipantStatus,
 } from "@/types/prototype";
 
@@ -37,8 +38,18 @@ const MeetupFlowContext = createContext<MeetupFlowContextValue | null>(null);
 
 function meetupFlowReducer(state: MeetupFlowState, action: MeetupFlowAction): MeetupFlowState {
   switch (action.type) {
-    case "save-draft":
-      return { ...state, draft: action.draft };
+    case "save-draft": {
+      const availabilityDays = getAvailabilityDays(action.draft);
+      const validDayIds = new Set(availabilityDays.map((day) => day.id));
+      return {
+        ...state,
+        draft: action.draft,
+        availabilityDays,
+        selectedAvailability: state.selectedAvailability.filter((slotId) =>
+          [...validDayIds].some((dayId) => slotId.startsWith(`${dayId}-`)),
+        ),
+      };
+    }
     case "toggle-availability": {
       const selected = state.selectedAvailability.includes(action.slotId);
       return {
@@ -80,6 +91,32 @@ function meetupFlowReducer(state: MeetupFlowState, action: MeetupFlowAction): Me
     default:
       return state;
   }
+}
+
+function getAvailabilityDays(draft: MeetupDraft): AvailabilityDay[] {
+  const firstDay = new Date(`${draft.earliestStart.slice(0, 10)}T00:00:00Z`);
+  const lastDay = new Date(`${draft.latestEnd.slice(0, 10)}T00:00:00Z`);
+  const days: AvailabilityDay[] = [];
+
+  for (const date = new Date(firstDay); date <= lastDay; date.setUTCDate(date.getUTCDate() + 1)) {
+    const weekday = new Intl.DateTimeFormat("en-AU", {
+      weekday: "short",
+      timeZone: "UTC",
+    }).format(date);
+    const dateLabel = new Intl.DateTimeFormat("en-AU", {
+      day: "numeric",
+      month: "short",
+      timeZone: "UTC",
+    }).format(date);
+
+    days.push({
+      id: `${weekday.toLowerCase()}-${date.getUTCDate()}`,
+      weekday,
+      date: dateLabel,
+    });
+  }
+
+  return days;
 }
 
 export function MeetupFlowProvider({ children }: { children: ReactNode }) {

@@ -12,6 +12,7 @@ export type LocationType = "home" | "work" | "campus" | "other";
 export type MeetupDraft = {
   name: string;
   purpose: MeetupPurpose;
+  customPurpose?: string;
   earliestStart: string;
   latestEnd: string;
   durationMinutes: number;
