@@ -1,4 +1,8 @@
-import type { Coordinates, GeocodeRequest } from "../../types/location";
+import type {
+  Coordinates,
+  GeocodeRequest,
+  ReverseGeocodeRequest,
+} from "../../types/location";
 
 export type ValidationError = {
   field: string;
@@ -16,6 +20,8 @@ export type ValidationResult<T> =
     };
 
 const MAX_GEOCODE_LIMIT = 10;
+const MAX_GEOCODE_QUERY_CHARACTERS = 256;
+const MAX_GEOCODE_QUERY_TOKENS = 20;
 
 export function validateGeocodeRequest(input: unknown): ValidationResult<GeocodeRequest> {
   if (!isPlainObject(input)) {
@@ -35,8 +41,18 @@ export function validateGeocodeRequest(input: unknown): ValidationResult<Geocode
 
   if (normalizedQuery.length === 0) {
     errors.push({ field: "query", message: "Query is required." });
-  } else if (Array.from(normalizedQuery).length > 256) {
-    errors.push({ field: "query", message: "Query must be at most 256 characters." });
+  } else if (normalizedQuery.includes(";")) {
+    errors.push({ field: "query", message: "Query must not contain semicolons." });
+  } else if (Array.from(normalizedQuery).length > MAX_GEOCODE_QUERY_CHARACTERS) {
+    errors.push({
+      field: "query",
+      message: `Query must be at most ${MAX_GEOCODE_QUERY_CHARACTERS} characters.`,
+    });
+  } else if (countQueryTokens(normalizedQuery) > MAX_GEOCODE_QUERY_TOKENS) {
+    errors.push({
+      field: "query",
+      message: `Query must contain at most ${MAX_GEOCODE_QUERY_TOKENS} words or numbers.`,
+    });
   }
 
   if (limit !== undefined) {
@@ -83,6 +99,38 @@ export function validateGeocodeRequest(input: unknown): ValidationResult<Geocode
   }
 
   return { ok: true, data: request };
+}
+
+function countQueryTokens(value: string): number {
+  return value.split(/[\s,.:/\\|()[\]{}!?"'-]+/).filter(Boolean).length;
+}
+
+export function validateReverseGeocodeRequest(
+  input: unknown,
+): ValidationResult<ReverseGeocodeRequest> {
+  if (!isPlainObject(input)) {
+    return {
+      ok: false,
+      errors: [{ field: "body", message: "Request body must be an object." }],
+    };
+  }
+
+  if (!isCoordinates(input.coordinates)) {
+    return {
+      ok: false,
+      errors: [
+        {
+          field: "coordinates",
+          message: "Coordinates must include valid latitude and longitude numbers.",
+        },
+      ],
+    };
+  }
+
+  return {
+    ok: true,
+    data: { coordinates: input.coordinates },
+  };
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

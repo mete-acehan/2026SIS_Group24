@@ -5,6 +5,8 @@ import {
 } from "../../../lib/services/mapbox";
 import { validateGeocodeRequest } from "../../../lib/validation/geocode";
 
+const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
+
 export async function POST(request: Request) {
   let body: unknown;
 
@@ -33,7 +35,7 @@ export async function POST(request: Request) {
 
   try {
     const geocodeResponse = await geocodeLocation(validation.data);
-    return Response.json(geocodeResponse);
+    return Response.json(geocodeResponse, { headers: NO_STORE_HEADERS });
   } catch (error) {
     if (error instanceof MapboxConfigurationError) {
       return Response.json(

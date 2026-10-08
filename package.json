@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test:geocode": "tsc --strict --skipLibCheck --module commonjs --target es2017 --lib dom,esnext --outDir .next/geocode-tests app/api/geocode/route.ts && node --test tests/geocode.test.mjs"
+    "test:geocode": "tsc --strict --skipLibCheck --module commonjs --target es2017 --lib dom,esnext --outDir .next/geocode-tests app/api/geocode/route.ts app/api/reverse-geocode/route.ts && node --test tests/geocode.test.mjs"
   },
   "dependencies": {
     "next": "16.3.2",
