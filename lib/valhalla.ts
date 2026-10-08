@@ -8,7 +8,7 @@ export interface Location {
 
 export interface RouteRequest {
   locations: Location[];
-  costing?: "auto" | "bicycle" | "pedestrian";
+  costing?: "auto" | "bicycle" | "pedestrian" | "multimodal";
   units?: "kilometers" | "miles";
 }
 
@@ -24,6 +24,7 @@ export async function getRoute(request: RouteRequest) {
       units: request.units ?? "kilometers",
     }),
     cache: "no-store",
+    signal: AbortSignal.timeout(20_000),
   });
 
   const text = await response.text();

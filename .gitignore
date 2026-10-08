@@ -16,6 +16,10 @@
 # next.js
 /.next/
 /out/
+/public/maplibre-gl-worker.mjs
+/public/maplibre-gl-worker.mjs.map
+/public/maplibre-gl-shared.mjs
+/public/maplibre-gl-shared.mjs.map
 
 # production
 /build
