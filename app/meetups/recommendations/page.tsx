@@ -15,9 +15,9 @@ import { useMeetupFlow } from "../_state/MeetupFlowProvider";
 // MapLibre needs `window`, so only render the map in the browser.
 const RecommendationsMap = dynamic(() => import("../_components/recommendations-map"), { ssr: false });
 
-function VenueCard({ venue, selected, onBreakdown, onVote }: { venue: Recommendation; selected: boolean; onBreakdown: () => void; onVote: () => void }) {
+function VenueCard({ venue, selected, onSelect, onBreakdown, onVote }: { venue: Recommendation; selected: boolean; onSelect: () => void; onBreakdown: () => void; onVote: () => void }) {
   return (
-    <article className={`rounded-2xl border bg-white p-5 ${selected ? "border-blue-500 shadow-sm" : "border-zinc-200"}`}>
+    <article onClick={onSelect} className={`cursor-pointer rounded-2xl border bg-white p-5 ${selected ? "border-blue-500 shadow-sm" : "border-zinc-200 hover:border-zinc-300"}`}>
       <div className="flex items-start justify-between gap-4">
         <div className="flex min-w-0 items-start gap-3"><span className="mt-0.5 flex h-6 w-6 flex-none items-center justify-center rounded-full bg-zinc-100 text-xs font-medium text-zinc-600">{venue.rank}</span><div><h2 className="font-semibold text-zinc-900">{venue.name}</h2><p className="mt-0.5 text-sm text-zinc-500">{venue.address}</p><p className="text-sm text-zinc-500">{venue.dayLabel} · {venue.startTime}</p></div></div>
         <div className="text-center"><ScoreRing score={venue.score} /><span className="mt-1 block text-[11px] font-medium tracking-wide text-zinc-400">MeetScore</span></div>
@@ -37,6 +37,11 @@ export default function RecommendationsPage() {
   const selected = state.recommendations.find((venue) => venue.id === state.selectedRecommendationId) ?? state.recommendations[0];
   const submittedCount = state.participants.filter((member) => member.status === "submitted").length;
 
+  function selectOnMap(recommendationId: string) {
+    dispatch({ type: "select-recommendation", recommendationId });
+    setMapMode("venue");
+  }
+
   function selectAndGo(recommendationId: string, destination: "breakdown" | "vote") {
     dispatch({ type: "select-recommendation", recommendationId });
     if (destination === "vote") dispatch({ type: "cast-vote", participantId: state.currentParticipantId, recommendationId });
@@ -50,9 +55,9 @@ export default function RecommendationsPage() {
         <div className="flex flex-col items-start justify-between gap-4 sm:flex-row"><div><p className="text-sm font-semibold tracking-wide text-blue-600">{state.draft.name.toUpperCase()}</p><h1 className="mt-1 text-3xl font-semibold text-zinc-900">Meeting recommendations</h1><p className="mt-2 text-zinc-500">Based on {submittedCount} of {state.participants.length} responses. Results improve as more members submit.</p></div><Link href="/meetups/vote" className="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700">Go to group vote →</Link></div>
 
         <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <div className="flex flex-col gap-4">{state.recommendations.map((venue) => <VenueCard key={venue.id} venue={venue} selected={venue.id === selected.id} onBreakdown={() => selectAndGo(venue.id, "breakdown")} onVote={() => selectAndGo(venue.id, "vote")} />)}</div>
+          <div className="flex flex-col gap-4">{state.recommendations.map((venue) => <VenueCard key={venue.id} venue={venue} selected={venue.id === selected.id} onSelect={() => selectOnMap(venue.id)} onBreakdown={() => selectAndGo(venue.id, "breakdown")} onVote={() => selectAndGo(venue.id, "vote")} />)}</div>
           <section aria-label="Recommendation map preview" className="relative min-h-[520px] overflow-hidden rounded-2xl border border-zinc-200 bg-[#f4f7f8] lg:sticky lg:top-5 lg:h-[calc(100vh-3rem)] lg:max-h-[720px]">
-            <RecommendationsMap mode={mapMode} participants={state.participants} recommendations={state.recommendations} selectedId={selected.id} onSelect={(recommendationId) => dispatch({ type: "select-recommendation", recommendationId })} />
+            <RecommendationsMap mode={mapMode} participants={state.participants} recommendations={state.recommendations} selectedId={selected.id} onSelect={selectOnMap} />
             <div className="absolute right-4 top-4 z-10 flex overflow-hidden rounded-full border border-zinc-200 bg-white text-xs font-medium shadow-sm"><button type="button" aria-pressed={mapMode === "venue"} onClick={() => setMapMode("venue")} className={`px-3 py-2 ${mapMode === "venue" ? "bg-zinc-100 text-zinc-900" : "text-zinc-500"}`}>Venue</button><button type="button" aria-pressed={mapMode === "members"} onClick={() => setMapMode("members")} className={`px-3 py-2 ${mapMode === "members" ? "bg-zinc-100 text-zinc-900" : "text-zinc-500"}`}>Members</button></div>
             <div className="absolute bottom-4 left-4 right-4 z-10 rounded-xl bg-white p-3 shadow-sm"><p className="font-medium text-zinc-900">{mapMode === "venue" ? selected.name : "Member starting points"}</p><p className="text-xs text-zinc-500">{mapMode === "venue" ? `${selected.dayLabel} · ${selected.startTime}` : "Fixture locations used for the demo comparison"}</p></div>
           </section>

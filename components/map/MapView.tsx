@@ -13,6 +13,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -25,12 +26,19 @@ const MapContext = createContext<MapLibreMap | null>(null);
 type MapViewProps = {
   // Points kept in view. Memoise this so the camera only refits when they change.
   fitTo: Coordinates[];
+  // Point to fly to whenever it changes. Ignored on first load so `fitTo` wins.
+  focus?: Coordinates;
   padding?: number | PaddingOptions;
   children?: ReactNode;
 };
 
-export function MapView({ fitTo, padding = 60, children }: MapViewProps) {
+const FOCUS_ZOOM = 13;
+
+export function MapView({ fitTo, focus, padding = 60, children }: MapViewProps) {
   const [map, setMap] = useState<MapLibreMap | null>(null);
+  const lastFocusRef = useRef<string | null>(null);
+  const focusLatitude = focus?.latitude;
+  const focusLongitude = focus?.longitude;
 
   const containerRef = useCallback((container: HTMLDivElement | null) => {
     if (!container) {
@@ -62,6 +70,27 @@ export function MapView({ fitTo, padding = 60, children }: MapViewProps) {
     fitTo.forEach((point) => bounds.extend(toLngLat(point)));
     map.fitBounds(bounds, { padding, maxZoom: 14 });
   }, [map, fitTo, padding]);
+
+  useEffect(() => {
+    if (!map || focusLatitude === undefined || focusLongitude === undefined) {
+      return;
+    }
+
+    const key = `${focusLatitude},${focusLongitude}`;
+    const previousKey = lastFocusRef.current;
+    lastFocusRef.current = key;
+
+    if (previousKey === null || previousKey === key) {
+      return;
+    }
+
+    map.flyTo({
+      center: [focusLongitude, focusLatitude],
+      zoom: Math.max(map.getZoom(), FOCUS_ZOOM),
+      padding,
+      essential: true,
+    });
+  }, [map, focusLatitude, focusLongitude, padding]);
 
   // MapLibre sets `position: relative` on its container, so position a wrapper.
   return (
