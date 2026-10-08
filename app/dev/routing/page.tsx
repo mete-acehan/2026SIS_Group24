@@ -1,6 +1,16 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useState } from "react";
+import type { RoutePoint } from "@/components/map/RouteMap";
+
+// MapLibre needs `window`, so only render the map in the browser.
+const RouteMap = dynamic(() => import("@/components/map/RouteMap"), {
+  ssr: false,
+});
+
+const ORIGIN: RoutePoint = { lat: -33.8688, lon: 151.2093 };
+const DESTINATION: RoutePoint = { lat: -33.883, lon: 151.2 };
 
 interface RouteResponse {
   trip?: {
@@ -32,14 +42,8 @@ export default function RoutingDiagnosticsPage() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          origin: {
-            lat: -33.8688,
-            lon: 151.2093,
-          },
-          destination: {
-            lat: -33.883,
-            lon: 151.2,
-          },
+          origin: ORIGIN,
+          destination: DESTINATION,
           mode: "auto",
         }),
       });
@@ -70,6 +74,18 @@ export default function RoutingDiagnosticsPage() {
       <h1>Valhalla + Next.js Test</h1>
 
       <p>Sydney → destination using a local Valhalla routing server.</p>
+
+      <div
+        style={{
+          height: 400,
+          marginBottom: 20,
+          border: "1px solid #ddd",
+          borderRadius: 8,
+          overflow: "hidden",
+        }}
+      >
+        <RouteMap origin={ORIGIN} destination={DESTINATION} />
+      </div>
 
       <button
         onClick={calculateRoute}

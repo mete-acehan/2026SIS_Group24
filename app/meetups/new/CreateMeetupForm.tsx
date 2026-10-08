@@ -51,6 +51,7 @@ export function CreateMeetupForm({
   const [purpose, setPurpose] = useState<(typeof PURPOSES)[number]["id"]>(
     "assignment-work",
   );
+  const [customPurpose, setCustomPurpose] = useState("");
   const [earliestStart, setEarliestStart] = useState(initialEarliestStart);
   const [latestEnd, setLatestEnd] = useState(initialLatestEnd);
   const [duration, setDuration] = useState<(typeof DURATIONS)[number]>("2 hours");
@@ -61,6 +62,11 @@ export function CreateMeetupForm({
     const trimmedName = name.trim();
     if (!trimmedName) {
       setError("Enter a name for your meetup.");
+      return;
+    }
+    const trimmedCustomPurpose = customPurpose.trim();
+    if (purpose === "custom" && !trimmedCustomPurpose) {
+      setError("Enter a custom purpose for your meetup.");
       return;
     }
     if (new Date(latestEnd) <= new Date(earliestStart)) {
@@ -74,6 +80,7 @@ export function CreateMeetupForm({
       draft: {
         name: trimmedName,
         purpose: purpose as MeetupPurpose,
+        customPurpose: purpose === "custom" ? trimmedCustomPurpose : undefined,
         earliestStart,
         latestEnd,
         durationMinutes: DURATION_MINUTES[duration],
@@ -160,6 +167,26 @@ export function CreateMeetupForm({
                 );
               })}
             </div>
+            {purpose === "custom" ? (
+              <div className="mt-3">
+                <label htmlFor="custom-purpose" className="block text-sm text-zinc-600">
+                  Custom purpose
+                </label>
+                <input
+                  id="custom-purpose"
+                  type="text"
+                  value={customPurpose}
+                  onChange={(event) => {
+                    setCustomPurpose(event.target.value);
+                    if (error) setError("");
+                  }}
+                  placeholder="e.g. Project planning workshop"
+                  aria-invalid={error === "Enter a custom purpose for your meetup."}
+                  aria-describedby={error === "Enter a custom purpose for your meetup." ? "meetup-form-error" : undefined}
+                  className="mt-2 w-full rounded-lg border border-zinc-300 px-4 py-2.5 text-zinc-900 placeholder:text-zinc-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                />
+              </div>
+            ) : null}
           </fieldset>
 
           <fieldset className="mt-8">

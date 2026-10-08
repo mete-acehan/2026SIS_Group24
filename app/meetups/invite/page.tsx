@@ -9,22 +9,31 @@ import { useMeetupFlow } from "../_state/MeetupFlowProvider";
 
 const INVITE_LINK = "convene.app/join/cs-assignment-xK9p2";
 
+const PURPOSE_LABELS = {
+  "group-study": "Group Study",
+  "assignment-work": "Assignment Work",
+  "presentation-practice": "Presentation Practice",
+  "casual-meetup": "Casual Meetup",
+  custom: "Custom",
+} as const;
+
 export default function InviteGroupPage() {
   const { state } = useMeetupFlow();
   const [feedback, setFeedback] = useState("");
   const submittedCount = state.participants.filter((member) => member.status === "submitted").length;
+  const fullInviteLink = `https://${INVITE_LINK}`;
+  const purposeLabel = state.draft.purpose === "custom"
+    ? state.draft.customPurpose
+    : PURPOSE_LABELS[state.draft.purpose];
+  const emailHref = `mailto:?subject=${encodeURIComponent(`Join ${state.draft.name} on CONVENE`)}&body=${encodeURIComponent(`Add your availability and preferences for ${state.draft.name}: ${fullInviteLink}`)}`;
 
   async function handleCopy() {
     try {
-      await navigator.clipboard.writeText(`https://${INVITE_LINK}`);
+      await navigator.clipboard.writeText(fullInviteLink);
       setFeedback("Invite link copied");
     } catch {
       setFeedback("Copy is unavailable here. Select the link and copy it manually.");
     }
-  }
-
-  function showDemoFeedback(channel: "email" | "Slack") {
-    setFeedback(`${channel === "email" ? "Email" : "Slack"} invite preview ready — no message was sent.`);
   }
 
   return (
@@ -32,7 +41,7 @@ export default function InviteGroupPage() {
       <MeetupHeader backHref="/meetups/new" />
 
       <main className="mx-auto w-full max-w-2xl flex-1 px-5 py-10 sm:px-8 sm:py-12">
-        <p className="text-sm font-semibold tracking-wide text-blue-600">{state.draft.name.toUpperCase()}</p>
+        <p className="text-sm font-semibold tracking-wide text-blue-600">{state.draft.name.toUpperCase()}{purposeLabel ? ` · ${purposeLabel.toUpperCase()}` : ""}</p>
         <h1 className="mt-1 text-3xl font-semibold text-zinc-900">Invite your group</h1>
         <p className="mt-2 text-zinc-500">Share this link so members can add their availability and preferences.</p>
 
@@ -40,11 +49,11 @@ export default function InviteGroupPage() {
           <h2 id="invite-link-heading" className="text-xs font-medium tracking-wide text-zinc-500">INVITE LINK</h2>
           <div className="mt-2 flex flex-col gap-3 sm:flex-row">
             <div className="min-w-0 flex-1 truncate rounded-lg border border-zinc-300 bg-zinc-50 px-4 py-2.5 font-mono text-sm text-zinc-700">{INVITE_LINK}</div>
-            <button type="button" onClick={handleCopy} className="min-h-11 rounded-lg border border-zinc-300 px-5 py-2.5 text-sm font-medium text-zinc-900 hover:bg-zinc-50">Copy link</button>
+            <button type="button" onClick={handleCopy} className="min-h-11 rounded-lg border border-zinc-300 px-5 py-2.5 text-sm font-medium text-zinc-900 hover:bg-zinc-50">{feedback === "Invite link copied" ? "✓ Copied" : "Copy link"}</button>
           </div>
           <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <button type="button" onClick={() => showDemoFeedback("email")} className="min-h-11 rounded-lg border border-zinc-300 px-4 py-2.5 text-sm font-medium text-zinc-900 hover:bg-zinc-50">Share via email</button>
-            <button type="button" onClick={() => showDemoFeedback("Slack")} className="min-h-11 rounded-lg border border-zinc-300 px-4 py-2.5 text-sm font-medium text-zinc-900 hover:bg-zinc-50">Share via Slack</button>
+            <a href={emailHref} onClick={() => setFeedback("Email invite ready in your email app.")} className="flex min-h-11 items-center justify-center rounded-lg border border-zinc-300 px-4 py-2.5 text-sm font-medium text-zinc-900 hover:bg-zinc-50">Share via email</a>
+            <button type="button" onClick={() => setFeedback("Slack sharing is a frontend demo — no message was sent.")} className="min-h-11 rounded-lg border border-zinc-300 px-4 py-2.5 text-sm font-medium text-zinc-900 hover:bg-zinc-50">Share via Slack</button>
           </div>
           <p aria-live="polite" className="mt-3 min-h-5 text-sm text-blue-700">{feedback}</p>
         </section>

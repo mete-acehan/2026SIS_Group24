@@ -61,7 +61,7 @@ export default function PreferencesPage() {
 
         <section aria-labelledby="travel-heading" className="mt-5 rounded-2xl border border-zinc-200 bg-white p-5 sm:p-6">
           <div className="flex items-center justify-between gap-4"><div><h2 id="travel-heading" className="font-semibold text-zinc-900">Maximum travel time</h2><p className="mt-1 text-sm text-zinc-500">How far would you comfortably travel?</p></div><strong className="text-blue-700">{maxTravelMinutes} min</strong></div>
-          <input aria-label="Maximum travel time in minutes" type="range" min="10" max="90" step="5" value={maxTravelMinutes} onChange={(event) => setMaxTravelMinutes(Number(event.target.value))} className="mt-5 w-full accent-blue-600" />
+          <input aria-label="Maximum travel time in minutes" type="range" min="10" max="90" step="5" value={maxTravelMinutes} onInput={(event) => setMaxTravelMinutes(Number(event.currentTarget.value))} className="travel-range mt-5 w-full accent-blue-600" />
           <div className="mt-4 grid grid-cols-4 gap-2">{[15, 30, 45, 60].map((minutes) => <button key={minutes} type="button" aria-pressed={maxTravelMinutes === minutes} onClick={() => setMaxTravelMinutes(minutes)} className={`min-h-10 rounded-lg border px-2 text-sm ${maxTravelMinutes === minutes ? "border-blue-500 bg-blue-50 text-blue-700" : "border-zinc-200 text-zinc-600"}`}>{minutes} min</button>)}</div>
         </section>
 
