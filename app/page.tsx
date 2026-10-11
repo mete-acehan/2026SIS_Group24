@@ -2,13 +2,10 @@ import Link from "next/link";
 import { connection } from "next/server";
 
 import { AppHeader } from "@/components/dashboard/AppHeader";
+import { DashboardMeetings } from "@/components/dashboard/DashboardMeetings";
 import { MemberFlowCta } from "@/components/dashboard/MemberFlowCta";
-import { MeetupCard } from "@/components/dashboard/MeetupCard";
-import { SummaryCard } from "@/components/dashboard/SummaryCard";
-import {
-  dashboardFixture,
-  getDashboardSummary,
-} from "@/lib/dashboard/fixtures";
+import { dashboardFixture } from "@/lib/dashboard/fixtures";
+import { MeetupFlowProvider } from "@/app/meetups/_state/MeetupFlowProvider";
 
 const dashboardTimeZone = "Australia/Sydney";
 
@@ -16,7 +13,6 @@ export default async function Home() {
   await connection();
 
   const currentDate = new Date();
-  const summary = getDashboardSummary(dashboardFixture);
   const formattedDate = new Intl.DateTimeFormat("en-AU", {
     weekday: "long",
     day: "numeric",
@@ -66,45 +62,9 @@ export default async function Home() {
           </Link>
         </section>
 
-        <section aria-labelledby="summary-heading" className="mt-12">
-          <h2 id="summary-heading" className="sr-only">
-            Meetup summary
-          </h2>
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-            <SummaryCard
-              value={summary.activeMeetups}
-              label="Active meetups"
-              supportingText="This month"
-            />
-            <SummaryCard
-              value={summary.awaitingResponses}
-              label="Awaiting responses"
-              supportingText="Across all meetups"
-            />
-            <SummaryCard
-              value={summary.confirmedMeetups}
-              label="Meetups confirmed"
-              supportingText="All time"
-            />
-          </div>
-        </section>
-
-        <section aria-labelledby="upcoming-heading" className="mt-12">
-          <div className="mb-5 flex items-baseline justify-between gap-4">
-            <h2 id="upcoming-heading" className="text-lg font-semibold">
-              Upcoming meetups
-            </h2>
-            <p className="text-sm font-medium text-subtle">
-              {summary.activeMeetups} active
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-            {dashboardFixture.upcomingMeetups.map((meetup) => (
-              <MeetupCard key={meetup.id} meetup={meetup} />
-            ))}
-          </div>
-        </section>
+        <MeetupFlowProvider>
+          <DashboardMeetings />
+        </MeetupFlowProvider>
 
         <MemberFlowCta />
       </main>

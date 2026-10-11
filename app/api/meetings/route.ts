@@ -17,6 +17,8 @@ export async function POST(request: Request) {
           customPurpose: input.customPurpose,
           startsAt: input.startsAt,
           endsAt: input.endsAt,
+          availabilityStartsAt: input.availabilityStartsAt,
+          availabilityEndsAt: input.availabilityEndsAt,
           durationMinutes: input.durationMinutes,
           transportMode: input.transportMode,
           maxTravelMinutes: input.maxTravelMinutes,

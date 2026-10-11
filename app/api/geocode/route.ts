@@ -1,8 +1,7 @@
 import {
   geocodeLocation,
-  MapboxConfigurationError,
-  MapboxRequestError,
-} from "../../../lib/services/mapbox";
+  PhotonRequestError,
+} from "../../../lib/services/photon";
 import { validateGeocodeRequest } from "../../../lib/validation/geocode";
 
 export async function POST(request: Request) {
@@ -35,27 +34,23 @@ export async function POST(request: Request) {
     const geocodeResponse = await geocodeLocation(validation.data);
     return Response.json(geocodeResponse);
   } catch (error) {
-    if (error instanceof MapboxConfigurationError) {
+    if (error instanceof PhotonRequestError) {
+      console.error("Photon geocoding request failed:", error.message);
       return Response.json(
         {
-          error: "Geocoding service is not configured.",
-        },
-        { status: 500 },
-      );
-    }
-
-    if (error instanceof MapboxRequestError) {
-      return Response.json(
-        {
-          error: "Geocoding provider request failed.",
+          error: error.message,
         },
         { status: 502 },
       );
     }
 
+    console.error(
+      "Unexpected Photon geocoding error:",
+      error instanceof Error ? error.message : "Unknown error",
+    );
     return Response.json(
       {
-        error: "Unexpected geocoding error.",
+        error: "Unexpected Photon geocoding error.",
       },
       { status: 500 },
     );

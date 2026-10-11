@@ -1,4 +1,4 @@
-# Convene backend
+# Convene
 
 Convene helps a group choose a meeting place that balances everyone's travel time. Next.js Route Handlers provide the browser API, Supabase/Postgres stores meetings, privacy-safe participant locations, OSM map features and venues, and Valhalla calculates group travel times.
 
@@ -11,13 +11,12 @@ Convene helps a group choose a meeting place that balances everyone's travel tim
    SUPABASE_URL=https://<project-ref>.supabase.co
    SUPABASE_SECRET_KEY=<server-only-secret-key>
    VALHALLA_URL=http://localhost:8002
-   MAPBOX_ACCESS_TOKEN=<optional-geocoding-token>
    NEXT_PUBLIC_MARTIN_TILE_URL=http://localhost:3500
    NEXT_PUBLIC_MARTIN_ATTRIBUTION=© OpenStreetMap contributors
    ```
 
-   Never prefix the Supabase secret key or database credentials with `NEXT_PUBLIC_` or send them to the browser. The Martin URL and attribution are public browser configuration. `NEXT_PUBLIC_MARTIN_TILE_URL` is the base URL of Martin, not a tile template; the client requests the `planet_osm_point`, `planet_osm_line`, `planet_osm_roads`, and `planet_osm_polygon` sources from it.
-3. Link the Supabase CLI to the project, then apply the schema:
+   Address search uses Photon’s hosted public API and needs no API key or local installation. Use it fairly; the demo service may throttle or change without notice. Never prefix the Supabase secret key or database credentials with `NEXT_PUBLIC_` or send them to the browser. The Martin URL and attribution are public browser configuration. `NEXT_PUBLIC_MARTIN_TILE_URL` is the base URL of Martin, not a tile template; the client requests the `planet_osm_point`, `planet_osm_line`, `planet_osm_roads`, and `planet_osm_polygon` sources from it.
+3. Link the Supabase CLI to the project, then apply the schema and migrations:
 
    ```sh
    pnpm dlx supabase link --project-ref <project-ref>
@@ -55,16 +54,25 @@ Use `EXPLAIN (ANALYZE, BUFFERS)` on the viewport predicates to confirm the plan 
 
 Meeting dates are ISO-8601 timestamps. Supported durations are 30-minute increments from 30 minutes to 3.5 hours. `bbox` values are `minLongitude,minLatitude,maxLongitude,maxLatitude`.
 
+## Frontend and backend boundaries
+
+The `/meetups/*` workflow creates meetings through the capability-token API and persists the organizer's response, availability, location, transport, preferences, votes, and final selection. An invite link opens `/meetings/{meetingId}` and authenticates the invited participant with the token in the URL fragment. Raw organizer and participant tokens stay in per-tab session storage and are never sent to Supabase clients. The selected venue/activity category and supported accessibility, hours, and budget requirements map to the API preferences; unsupported prototype-only requirements have been removed.
+
+All map surfaces use the shared MapLibre style in `components/map/map-style.ts` and vector tiles served by Martin from the existing `planet_osm_*` tables. Martin is the basemap source; `/api/map/features` is a separate bounded GeoJSON endpoint and is not a second tile source. The maps do not depend on CARTO tiles.
+
 | Method and path | Purpose | Access |
 | --- | --- | --- |
 | `POST /api/meetings` | Create a meeting, organizer, and optional named invitees | Open during the pre-auth prototype |
 | `GET /meetings/{meetingId}` | Open a participant invitation and view approximate member locations and recommendations on a MapLibre map | Participant invitation link |
-| `GET /api/meetings/{meetingId}` | Read meeting settings, response counts, approximate member map pins, recommendations, and votes | Organizer or meeting participant bearer token |
+| `GET /api/meetings/{meetingId}` | Read meeting settings, response counts, approximate member map pins, recommendations, and votes; a participant token also receives that participant's own submitted point | Organizer or meeting participant bearer token |
 | `POST /api/meetings/{meetingId}/participants` | Add invitees and issue individual invite links | Organizer token |
-| `POST /api/meetings/{meetingId}/responses` | Submit or update a participant's approximate location, travel mode, and preferences | That participant's token |
+| `POST /api/meetings/{meetingId}/responses` | Submit or update a participant's private starting point, offset map point, travel mode, and preferences | That participant's token |
+| `PATCH /api/meetings/{meetingId}/settings` | Update the group's travel limit and venue filters before recommendations are generated | Organizer token |
 | `POST /api/meetings/{meetingId}/recommendations` | Find nearby OSM venues and score Valhalla travel matrices | Organizer token |
 | `POST /api/meetings/{meetingId}/votes` | Cast or change a participant's venue vote | That participant's token |
 | `POST /api/meetings/{meetingId}/finalize` | Select the confirmed venue and close voting | Organizer token |
+| `POST /api/meetings/{meetingId}/directions` | Calculate a private Valhalla route from the caller's exact submitted point to the finalized venue | That participant's token |
+| `POST /api/meetings/{meetingId}/directions/location` | Set or update only the caller's private point for finalized-meeting directions | That participant's token |
 | `GET /api/venues?bbox=...&limit=100` | Read named OSM venues derived from point and polygon features | Public, bounded viewport |
 | `GET /api/map/features?bbox=...` | Read viewport-filtered GeoJSON derived from all four osm2pgsql tables | Public, bounded viewport |
 | `POST /api/geocode` | Search addresses with the configured geocoder | Public; geocoder configuration required |
@@ -73,7 +81,9 @@ Every invitation and organizer capability is a cryptographically random bearer t
 
 ### Creating a meeting
 
-The invitation page stores its participant token in per-tab session storage after opening the link, then removes it from the address bar. It uses that capability only for the meeting API. The interactive MapLibre map renders obfuscated member coordinates, highlights ranked venue recommendations, and draws Valhalla routes from responding members to the selected venue. Routes use each member's transport mode and are loaded in small batches when the selection changes. Its vector basemap is served by Martin from the existing PostGIS `planet_osm_*` tables; the MapLibre style is defined and rendered in the browser, not by Martin. Place labels increase in detail as the map zooms in: major settlements, suburbs and villages, neighbourhoods, then named amenities; amenity features are labeled without drawing separate point markers. Arterial streets appear at lower zooms, with residential and other minor roads appearing from neighborhood zoom.
+The creation request accepts an availability window and a meeting duration; the `startsAt` and `endsAt` fields are retained for compatibility and are initialized from that window and duration. Availability is stored as unique one-hour blocks in `meeting_availability`. Candidates include a scheduled start time and the IDs of the participants available for that option. Apply `supabase/migrations/20261010085940_meeting_availability_slots.sql` before using the linked flow.
+
+Participants submit their availability, geocoded starting point, travel mode, and preferences from the invite link. The organizer can refresh response counts, generate recommendations after at least two members respond, and finalize an option through the corresponding API endpoints. The recommendation and voting pages hydrate from persisted meeting data and poll for updates. The interactive MapLibre map renders obfuscated member coordinates and ranked venue recommendations; Valhalla provides group travel estimates and private directions from each participant's submitted location to the finalized venue. Apply `supabase/migrations/20261010141433_store_exact_participant_locations.sql` before deploying the updated API.
 
 Browsers fetch vector tiles directly from Martin, so the configured Martin URL must be reachable from each user's browser and Martin must allow the app's origin through CORS. The map loads each source's TileJSON metadata so MapLibre can avoid requesting tiles outside that source's data bounds; detailed roads, waterways, and railways are deferred at smaller scales to avoid expensive low-zoom tiles. Residential streets come from `planet_osm_line` (the smaller `planet_osm_roads` source only contains major roads) and appear from zoom 13. Place and road labels use the browser's local Arial font through MapLibre's local-font support, so no external glyph server is needed. `localhost:3500` is for local development only; set the public Martin URL before building/deploying the app. This public URL is bundled into the client at build time. Because Martin makes its configured sources available to clients, connect it with a dedicated read-only database role restricted to the intended OSM tables, and do not use the Supabase service-role key, database owner, or a connection that publishes meeting tables.
 
@@ -83,6 +93,8 @@ Browsers fetch vector tiles directly from Martin, so the configured Martin URL m
   "purpose": "study",
   "startsAt": "2026-10-04T08:00:00Z",
   "endsAt": "2026-10-04T10:00:00Z",
+  "availabilityStartsAt": "2026-10-04T08:00:00Z",
+  "availabilityEndsAt": "2026-10-06T18:00:00Z",
   "durationMinutes": 120,
   "transportMode": "public_transport",
   "maxTravelMinutes": 90,
@@ -104,26 +116,30 @@ For a custom purpose, set `"purpose": "custom"` and provide `"customPurpose"`. A
 {
   "coordinates": { "latitude": -33.883, "longitude": 151.2 },
   "transportMode": "walking",
-  "preferences": { "wheelchairAccessible": true }
+  "preferences": { "wheelchairAccessible": true },
+  "availability": [
+    "2026-10-04T08:00:00Z",
+    "2026-10-04T09:00:00Z"
+  ]
 }
 ```
 
-Address text is not accepted or stored by the meeting API. The submitted coordinates are randomly displaced by 200–350 metres on the server, and only that approximate point is persisted or shared with meeting members. Clients must not include the original address in logs, analytics, or meeting metadata.
+Address text is not accepted or stored by the meeting API. The submitted coordinates are stored privately for the participant's own directions, while a separately displaced point (200–350 metres away) is shared with the group and used for maps and travel recommendations. Availability entries must be unique whole-hour blocks inside the meeting window; the window may not exceed 31 days. Clients must not include the original address in logs, analytics, or meeting metadata.
 
-Recommendation candidates are ranked using `0.65 × longest member journey + 0.35 × average journey`; every member's duration and distance is retained with each venue so the UI can show travel burdens and fairness. The configured travel limit excludes candidates that exceed it. Re-running recommendations atomically replaces the previous candidate set and clears its votes.
+Recommendation candidates first favor meeting times with more available respondents, then are ranked using `0.65 × longest member journey + 0.35 × average journey` for those available at that time. Each available member's duration and distance is retained with the venue so the UI can show travel burdens and fairness. The configured travel limit excludes candidates that exceed it. Re-running recommendations atomically replaces the previous candidate set and clears its votes.
 
 ### Meeting states
 
 `collecting_responses → recommendations_ready → voting → finalized`
 
-Only the organizer can create recommendations or finalize; only a participant who has submitted a response can vote. Finalization returns the selected candidate ID and the meeting exposes its venue and schedule in the normal read response for calendar integration.
+Only the organizer can change meeting settings, create recommendations, or finalize; only a participant who has submitted a response can vote. Finalization returns the selected candidate ID and updates the meeting start/end to the selected schedule. The normal read response includes its venue and schedule for calendar integration.
 
 If a member changes their response after recommendations or voting have started, the API clears the now-stale candidates and votes and returns the meeting to `collecting_responses`.
 
 ## Privacy and deployment notes
 
-- `meeting_participants` stores no address string or exact submitted coordinate. Shared member map positions have a 200–350 metre random offset.
+- `meeting_participants` stores no address string. Exact submitted coordinates are private and only returned to the participant whose invite token authorizes directions; all shared map pins and recommendation calculations use separately stored 200–350 metre offset coordinates. Existing responses created before this migration have no recoverable exact point, so those participants enter their starting point once on the finalized directions page.
 - Venue and map features are queried directly from the existing osm2pgsql tables; their schema and data are not modified. Address and contact fields are stripped from OSM properties before map features are returned. Meeting data requires an organizer or participant capability.
 - Supabase secret credentials stay server-side. All meeting and OSM tables have RLS enabled, and `anon`/`authenticated` table access is revoked; the API uses atomic, service-role-only RPCs for multi-row creation and state transitions.
 - The pre-auth `POST /api/meetings` endpoint is intentionally available without an account. Apply deployment-level IP/request rate limiting and abuse monitoring before exposing it publicly; rate limiting should not use user-supplied forwarding headers as trusted identity.
-- Do not use the existing `/api/route` endpoint to generate group recommendations: the meeting recommendation service calls Valhalla's matrix endpoint directly so it can compare all members against many venues efficiently. The map uses `/api/route` separately to draw individual routes to the selected recommendation.
+- Do not use the existing `/api/route` endpoint to generate group recommendations: the meeting recommendation service calls Valhalla's matrix endpoint directly so it can compare all members against many venues efficiently. `/api/route` is used separately for individual walking directions.

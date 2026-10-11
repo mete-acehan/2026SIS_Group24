@@ -21,9 +21,17 @@ type RecommendationsMapProps = {
 };
 
 export default function RecommendationsMap({ mode, participants, recommendations, selectedId, onSelect }: RecommendationsMapProps) {
+  const locatedParticipants = participants.filter(
+    (participant) => participant.coordinates !== null,
+  );
   const fitTo = useMemo(
-    () => (mode === "venue" ? recommendations : participants).map((item) => item.coordinates),
-    [mode, participants, recommendations],
+    () =>
+      mode === "venue"
+        ? recommendations.map((item) => item.coordinates)
+        : locatedParticipants.flatMap((item) =>
+            item.coordinates ? [item.coordinates] : [],
+          ),
+    [mode, locatedParticipants, recommendations],
   );
   const selectedVenue = recommendations.find((venue) => venue.id === selectedId);
 
@@ -31,7 +39,7 @@ export default function RecommendationsMap({ mode, participants, recommendations
     <MapView fitTo={fitTo} focus={mode === "venue" ? selectedVenue?.coordinates : undefined} padding={MAP_PADDING}>
       {mode === "venue"
         ? recommendations.map((venue) => <MapMarker key={venue.id} coordinates={venue.coordinates}><button type="button" onClick={() => onSelect(venue.id)} title={venue.name} className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border-2 bg-white shadow ${selectedId === venue.id ? "border-blue-600" : "border-zinc-400"}`} aria-label={`Select ${venue.name}`}><span className={`h-2.5 w-2.5 rounded-full ${selectedId === venue.id ? "bg-blue-600" : "bg-zinc-400"}`} /></button></MapMarker>)
-        : participants.map((member) => <MapMarker key={member.id} coordinates={member.coordinates}><span title={`${member.name} · ${member.origin}`} className="block rounded-full shadow ring-2 ring-white"><Avatar participant={member} size="sm" /></span></MapMarker>)}
+        : locatedParticipants.map((member) => member.coordinates ? <MapMarker key={member.id} coordinates={member.coordinates}><span title={`${member.name} · ${member.origin}`} className="block rounded-full shadow ring-2 ring-white"><Avatar participant={member} size="sm" /></span></MapMarker> : null)}
     </MapView>
   );
 }

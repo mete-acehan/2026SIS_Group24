@@ -6,21 +6,30 @@ import { useState } from "react";
 
 import { MeetupHeader } from "../_components/meetup-header";
 import { useMeetupFlow } from "../_state/MeetupFlowProvider";
+import {
+  hasConsecutiveAvailability,
+  isAvailabilityBlockInWindow,
+} from "@/lib/meetings/availability-client";
 
-const TIMES = Array.from({ length: 13 }, (_, index) => `${String(index + 8).padStart(2, "0")}:00`);
+const TIMES = Array.from({ length: 24 }, (_, index) => `${String(index).padStart(2, "0")}:00`);
 const DAYS_PER_WEEK = 7;
 
 function displayTime(value: string) {
   const hour = Number(value.slice(0, 2));
+  if (hour === 0) return "12 AM";
   if (hour === 12) return "12 PM";
   return hour > 12 ? `${hour - 12} PM` : `${hour} AM`;
 }
 
 export default function AvailabilityPage() {
   const router = useRouter();
-  const { state, dispatch } = useMeetupFlow();
+  const { state, dispatch, session, updateSession, sessionReady } = useMeetupFlow();
   const [weekStartIndex, setWeekStartIndex] = useState(0);
+  const [error, setError] = useState("");
   const selectedCount = state.selectedAvailability.length;
+  const hasMeetingLengthWindow = Boolean(
+    session && hasConsecutiveAvailability(state.selectedAvailability, session.draft.durationMinutes),
+  );
   const visibleDays = state.availabilityDays.slice(weekStartIndex, weekStartIndex + DAYS_PER_WEEK);
   const canShowPreviousWeek = weekStartIndex > 0;
   const canShowNextWeek = weekStartIndex + DAYS_PER_WEEK < state.availabilityDays.length;
@@ -36,7 +45,28 @@ export default function AvailabilityPage() {
   };
 
   function toggle(dayId: string, time: string) {
-    dispatch({ type: "toggle-availability", slotId: `${dayId}-${time}` });
+    const slotId = `${dayId}-${time}`;
+    if (!session || !isAvailabilityBlockInWindow(slotId, session.draft.earliestStart, session.draft.latestEnd)) return;
+    const next = state.selectedAvailability.includes(slotId)
+      ? state.selectedAvailability.filter((selected) => selected !== slotId)
+      : [...state.selectedAvailability, slotId];
+    try {
+      updateSession({ selectedAvailability: next });
+      dispatch({ type: "toggle-availability", slotId });
+      setError("");
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "Availability could not be saved.");
+    }
+  }
+
+  function clearAvailability() {
+    try {
+      if (session) updateSession({ selectedAvailability: [] });
+      dispatch({ type: "clear-availability" });
+      setError("");
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "Availability could not be cleared.");
+    }
   }
 
   function showPreviousWeek() {
@@ -51,13 +81,19 @@ export default function AvailabilityPage() {
     <div className="min-h-screen bg-zinc-50">
       <MeetupHeader backHref="/meetups/invite" flowStep={1} />
       <main className="mx-auto w-full max-w-5xl px-5 py-8 sm:px-8 sm:py-10">
-        <p className="text-sm font-semibold tracking-wide text-blue-600">{state.draft.name.toUpperCase()} · ALEX CHEN</p>
+        {!sessionReady || !session ? (
+          <section role="status" className="rounded-xl bg-white p-6 text-zinc-700">
+            {!sessionReady ? "Loading your meeting…" : "Create a meeting or open your personal invite link to continue."}
+            {sessionReady && !session ? <Link href="/meetups/new" className="ml-2 text-blue-700 underline">Create a meeting</Link> : null}
+          </section>
+        ) : <>
+        <p className="text-sm font-semibold tracking-wide text-blue-600">{state.draft.name.toUpperCase()} · {session.organizerInvite.name.toUpperCase()}</p>
         <div className="mt-1 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
           <div>
             <h1 className="text-3xl font-semibold text-zinc-900">When are you available?</h1>
             <p className="mt-2 text-zinc-500">Select every time you could attend. You can choose more than one option.</p>
           </div>
-          <button type="button" onClick={() => dispatch({ type: "clear-availability" })} className="self-start rounded-lg px-3 py-2 text-sm font-medium text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800">Clear selections</button>
+          <button type="button" onClick={clearAvailability} className="self-start rounded-lg px-3 py-2 text-sm font-medium text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800">Clear selections</button>
         </div>
 
         <nav aria-label="Availability date range" className="mt-7 flex items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white p-2 sm:px-3">
@@ -77,7 +113,8 @@ export default function AvailabilityPage() {
               {visibleDays.map((day) => {
                 const slotId = `${day.id}-${time}`;
                 const selected = state.selectedAvailability.includes(slotId);
-                return <button key={slotId} type="button" aria-label={`${day.weekday} ${day.date} at ${displayTime(time)}`} aria-pressed={selected} onClick={() => toggle(day.id, time)} className={`min-h-11 border-l border-zinc-100 transition-colors ${selected ? "bg-blue-600 text-white hover:bg-blue-700" : "bg-white hover:bg-blue-50"}`}><span className="sr-only">{selected ? "Available" : "Not selected"}</span></button>;
+                const availableInWindow = Boolean(session && isAvailabilityBlockInWindow(slotId, session.draft.earliestStart, session.draft.latestEnd));
+                return <button key={slotId} type="button" disabled={!availableInWindow} aria-label={`${day.weekday} ${day.date} at ${displayTime(time)}`} aria-pressed={selected} onClick={() => toggle(day.id, time)} className={`min-h-11 border-l border-zinc-100 transition-colors ${selected ? "bg-blue-600 text-white hover:bg-blue-700" : availableInWindow ? "bg-white hover:bg-blue-50" : "cursor-not-allowed bg-zinc-100"}`}><span className="sr-only">{selected ? "Available" : "Not selected"}</span></button>;
               })}
             </div>
           ))}
@@ -91,18 +128,29 @@ export default function AvailabilityPage() {
                 {TIMES.map((time) => {
                   const slotId = `${day.id}-${time}`;
                   const selected = state.selectedAvailability.includes(slotId);
-                  return <button key={slotId} type="button" aria-pressed={selected} onClick={() => toggle(day.id, time)} className={`min-h-11 rounded-lg border px-2 text-xs font-medium ${selected ? "border-blue-600 bg-blue-600 text-white" : "border-zinc-200 text-zinc-700"}`}>{displayTime(time)}</button>;
+                  const availableInWindow = Boolean(session && isAvailabilityBlockInWindow(slotId, session.draft.earliestStart, session.draft.latestEnd));
+                  return <button key={slotId} type="button" disabled={!availableInWindow} aria-pressed={selected} onClick={() => toggle(day.id, time)} className={`min-h-11 rounded-lg border px-2 text-xs font-medium ${selected ? "border-blue-600 bg-blue-600 text-white" : availableInWindow ? "border-zinc-200 text-zinc-700" : "cursor-not-allowed border-zinc-100 bg-zinc-50 text-zinc-300"}`}>{displayTime(time)}</button>;
                 })}
               </div>
             </fieldset>
           ))}
         </div>
 
-        <div className="mt-6 rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-800"><strong>{selectedCount} time slots</strong> selected · approximately {selectedCount} hours available</div>
+        <div className="mt-6 rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-800"><strong>{selectedCount} hourly blocks</strong> selected{session && !hasMeetingLengthWindow ? ` · select at least ${Math.ceil(session.draft.durationMinutes / 60)} consecutive blocks to fit the meeting` : ""}</div>
+        {error ? <p role="alert" className="mt-4 text-sm text-rose-700">{error}</p> : null}
         <div className="mt-8 flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
           <Link href="/meetups/invite" className="rounded-lg border border-zinc-300 px-5 py-2.5 text-center text-sm font-medium text-zinc-700 hover:bg-white">← Back</Link>
-          <button type="button" disabled={selectedCount === 0} onClick={() => router.push("/meetups/location")} className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-zinc-300">Next: location &amp; transport →</button>
+          <button type="button" disabled={!hasMeetingLengthWindow || !session} onClick={() => {
+            if (!session) return;
+            try {
+              updateSession({ selectedAvailability: state.selectedAvailability });
+              router.push("/meetups/location");
+            } catch (saveError) {
+              setError(saveError instanceof Error ? saveError.message : "Availability could not be saved in this tab.");
+            }
+          }} className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-zinc-300">Next: location &amp; transport →</button>
         </div>
+        </>}
       </main>
     </div>
   );

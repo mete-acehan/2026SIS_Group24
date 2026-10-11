@@ -22,6 +22,8 @@ export type ParticipantRow = {
   status: "invited" | "responded";
   approximate_latitude: number | null;
   approximate_longitude: number | null;
+  exact_latitude: number | null;
+  exact_longitude: number | null;
   transport_mode: string | null;
   preferences: Json;
   responded_at: string | null;
@@ -38,6 +40,8 @@ export type Database = {
         custom_purpose: string | null;
         starts_at: string;
         ends_at: string;
+        availability_starts_at: string;
+        availability_ends_at: string;
         duration_minutes: number;
         transport_mode: string;
         max_travel_minutes: number | null;
@@ -60,6 +64,13 @@ export type Database = {
         average_travel_minutes: number;
         longest_travel_minutes: number;
         travel_by_member: Json;
+        scheduled_starts_at: string;
+        created_at: string;
+      }>;
+      meeting_availability: Table<{
+        meeting_id: string;
+        participant_id: string;
+        slot_starts_at: string;
         created_at: string;
       }>;
       meeting_votes: Table<{
@@ -109,10 +120,13 @@ export type Database = {
         Args: {
           p_meeting_id: string;
           p_participant_id: string;
-          p_latitude: number;
-          p_longitude: number;
+          p_exact_latitude: number;
+          p_exact_longitude: number;
+          p_approximate_latitude: number;
+          p_approximate_longitude: number;
           p_transport_mode: string;
           p_preferences: Json;
+          p_availability: string[];
         };
         Returns: Array<
           Pick<

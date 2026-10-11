@@ -1,74 +1,24 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { use, useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import MeetingMap from "../../../components/meeting-map";
-import type { TransportMode } from "../../../types/travel";
+import { RecommendationCard } from "../../../components/meetings/RecommendationCard";
+import type { MeetingData } from "../../../lib/meetings/client";
+import {
+  presentParticipant,
+  presentRecommendation,
+} from "../../../lib/meetings/presentation";
+import type { MapMode } from "../../meetups/_components/recommendations-map";
+import { MeetupHeader } from "../../meetups/_components/meetup-header";
+import MeetingResponseForm from "./MeetingResponseForm";
 
-type Coordinates = {
-  latitude: number;
-  longitude: number;
-};
-
-type Participant = {
-  id: string;
-  name: string;
-  organizer: boolean;
-  responseStatus: string;
-  approximateLocation: Coordinates | null;
-  transportMode: TransportMode | null;
-  votedCandidateId: string | null;
-};
-
-type Recommendation = {
-  id: string;
-  rank: number;
-  fairnessScore: number;
-  averageTravelMinutes: number;
-  longestTravelMinutes: number;
-  votes: number;
-  venue: {
-    name: string;
-    category: string;
-    activityCategory: string;
-    location: Coordinates;
-    wheelchairAccessible: boolean | null;
-    budgetFriendly: boolean | null;
-    openingHours: string | null;
-  };
-};
-
-type MeetingData = {
-  meeting: {
-    id: string;
-    title: string;
-    purpose: string;
-    startsAt: string;
-    durationMinutes: number;
-    status: string;
-  };
-  responses: {
-    total: number;
-    responded: number;
-    waiting: number;
-  };
-  currentParticipantId: string | null;
-  participants: Participant[];
-  recommendations: Recommendation[];
-};
+const RecommendationsMap = dynamic(
+  () => import("../../meetups/_components/recommendations-map"),
+  { ssr: false },
+);
 
 type ScreenState = "loading" | "ready" | "error";
-
-function formatPurpose(purpose: string) {
-  return purpose.replaceAll("_", " ");
-}
-
-function formatMeetingTime(value: string) {
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(value));
-}
 
 async function fetchMeetingData(meetingId: string, token: string): Promise<MeetingData> {
   const response = await fetch(`/api/meetings/${meetingId}`, {
@@ -94,6 +44,8 @@ export default function MeetingPage({
   const [screenState, setScreenState] = useState<ScreenState>("loading");
   const [error, setError] = useState("");
   const [selectedRecommendation, setSelectedRecommendation] = useState("");
+  const [mapMode, setMapMode] = useState<MapMode>("venue");
+  const [isEditingResponse, setIsEditingResponse] = useState(false);
   const [votePending, setVotePending] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -142,7 +94,7 @@ export default function MeetingPage({
       setError("");
       setSelectedRecommendation((current) =>
         payload.recommendations.some(
-          (recommendation: Recommendation) => recommendation.id === current,
+          (recommendation) => recommendation.id === current,
         )
           ? current
           : payload.recommendations[0]?.id ?? "",
@@ -213,283 +165,279 @@ export default function MeetingPage({
   const selected = data?.recommendations.find(
     (recommendation) => recommendation.id === selectedRecommendation,
   );
+  const currentParticipant = data?.participants.find(
+    (participant) => participant.id === data.currentParticipantId,
+  );
+  const mapParticipants = data?.participants.map(presentParticipant) ?? [];
+  const recommendations = data
+    ? data.recommendations.map((candidate) =>
+        presentRecommendation(candidate, data.meeting, data.responses.responded),
+      )
+    : [];
+  const selectedPresentation = recommendations.find(
+    (recommendation) => recommendation.id === selectedRecommendation,
+  );
 
   return (
-    <main className="meeting-shell">
-      <header className="meeting-topbar">
-        <Link className="brand-lockup" href="/" aria-label="Convene home">
-          <span className="brand-mark" aria-hidden="true">c</span>
-          <span>convene</span>
-        </Link>
-        {data && (
-          <div className="meeting-topbar-meta">
-            <span className="meeting-status">
-              <span className="status-dot" />
-              {formatPurpose(data.meeting.status)}
-            </span>
-            <span className="topbar-divider" />
-            <span>{formatMeetingTime(data.meeting.startsAt)}</span>
-          </div>
+    <div className="min-h-screen bg-zinc-50">
+      <MeetupHeader backHref="/" />
+      <main className="mx-auto w-full max-w-6xl px-5 py-8 sm:px-8 sm:py-10">
+        {token && screenState === "loading" && (
+          <p role="status" className="rounded-xl border border-zinc-200 bg-white p-6 text-sm text-zinc-600">
+            Loading your meeting…
+          </p>
         )}
-        <span className="topbar-lock" aria-label="Private meeting">
-          <LockIcon />
-          <span>Private meeting</span>
-        </span>
-      </header>
 
-      {token && screenState === "loading" && (
-        <section className="meeting-message" aria-live="polite">
-          <span className="loading-spinner" />
-          <h1>Loading your meeting</h1>
-          <p>Gathering everyone&apos;s approximate locations and venue ideas.</p>
-        </section>
-      )}
-
-      {(!token || screenState === "error") && (
-        <section className="meeting-message meeting-error">
-          <span className="message-icon"><PinIcon /></span>
-          <h1>We couldn&apos;t open this meeting</h1>
-          <p>{error || "Open this page using the personal invitation link for this meeting."}</p>
-          {token && <button className="button button-secondary" onClick={() => void loadMeeting()}>Try again</button>}
-        </section>
-      )}
-
-      {screenState === "ready" && data && (
-        <>
-          <section className="meeting-heading">
-            <div>
-              <div className="eyebrow">GROUP MEETUP</div>
-              <h1>{data.meeting.title}</h1>
-              <p>
-                Find the fairest spot for everyone. Member pins are approximate to protect
-                privacy.
-              </p>
-            </div>
-            <div className="response-summary">
-              <span className="avatar-stack" aria-hidden="true">
-                {data.participants.slice(0, 4).map((participant, index) => (
-                  <span className={`avatar avatar-${index}`} key={participant.id}>
-                    {participant.name.charAt(0).toUpperCase()}
-                  </span>
-                ))}
-              </span>
-              <span><strong>{data.responses.responded}</strong> of {data.responses.total} responded</span>
-            </div>
+        {(!token || screenState === "error") && (
+          <section className="rounded-2xl border border-zinc-200 bg-white p-6">
+            <h1 className="text-xl font-semibold text-zinc-900">We couldn&apos;t open this meeting</h1>
+            <p role="alert" className="mt-2 text-sm text-rose-700">
+              {error || "Open this page using the personal invitation link for this meeting."}
+            </p>
+            {token && (
+              <button
+                type="button"
+                onClick={() => void loadMeeting()}
+                className="mt-4 min-h-11 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+              >
+                Try again
+              </button>
+            )}
           </section>
+        )}
 
-          {(error || notice) && (
-            <div className={error ? "inline-alert" : "inline-notice"} role="status">
-              {error || notice}
-              {error && <button aria-label="Dismiss error" onClick={() => setError("")}>×</button>}
-            </div>
-          )}
-
-          <div className="meeting-content">
-            <section className="map-panel" aria-label="Map showing members and suggested venues">
-              <div className="map-panel-heading">
-                <div>
-                  <span className="eyebrow">MEETING AREA</span>
-                  <h2>Everyone, in one place</h2>
-                </div>
-                <div className="map-legend">
-                  <span><i className="legend-member" /> Members</span>
-                  <span><i className="legend-venue" /> Suggested spots</span>
-                  <span><i className="legend-route" /> Routes</span>
-                </div>
+        {screenState === "ready" && data && (
+          <>
+            <div className="flex flex-col items-start justify-between gap-4 sm:flex-row">
+              <div>
+                <p className="text-sm font-semibold tracking-wide text-blue-600">
+                  {data.meeting.title.toUpperCase()}
+                </p>
+                <h1 className="mt-1 text-3xl font-semibold text-zinc-900">
+                  Meeting recommendations
+                </h1>
+                <p className="mt-2 text-zinc-500">
+                  Based on {data.responses.responded} submitted responses. Each option shows how many participants can attend.
+                </p>
               </div>
-              <MeetingMap
-                participants={data.participants}
-                recommendations={data.recommendations}
-                selectedRecommendationId={selectedRecommendation}
-                onSelectRecommendation={setSelectedRecommendation}
+              <div className="flex items-center gap-2 rounded-full border border-zinc-200 bg-white px-4 py-2 text-sm text-zinc-600">
+                <span className="font-semibold text-zinc-900">{data.responses.responded}</span>
+                of {data.responses.total} responded
+              </div>
+            </div>
+
+            {currentParticipant && (
+              <section className="mt-6 rounded-2xl border border-zinc-200 bg-white p-5 sm:p-6">
+                <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                  <div>
+                    <h2 className="font-semibold text-zinc-900">Your response</h2>
+                    <p className="mt-1 text-sm text-zinc-500">
+                      {currentParticipant.approximateLocation
+                        ? "Your availability, location, and preferences have been submitted."
+                        : "Share your availability, starting location, and preferences to help find the fairest option."}
+                    </p>
+                  </div>
+                  {currentParticipant.approximateLocation &&
+                    data.meeting.status !== "finalized" &&
+                    !isEditingResponse ? (
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingResponse(true)}
+                      className="min-h-11 rounded-lg border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-800 hover:bg-zinc-50"
+                    >
+                      Edit your response
+                    </button>
+                  ) : null}
+                </div>
+              </section>
+            )}
+
+            {token && currentParticipant && data.meeting.status !== "finalized" &&
+              (!currentParticipant.approximateLocation || isEditingResponse) && (
+              <MeetingResponseForm
+                meetingId={meetingId}
+                token={token}
+                availabilityStartsAt={data.meeting.availabilityStartsAt}
+                availabilityEndsAt={data.meeting.availabilityEndsAt}
+                durationMinutes={data.meeting.durationMinutes}
+                maxTravelMinutes={data.meeting.maxTravelMinutes}
+                participant={currentParticipant}
+                onCancel={
+                  currentParticipant.approximateLocation
+                    ? () => setIsEditingResponse(false)
+                    : undefined
+                }
+                onSubmitted={() => {
+                  setIsEditingResponse(false);
+                  setNotice("Your response has been saved.");
+                  void loadMeeting();
+                }}
               />
-              <div className="map-footnote">
-                <LockIcon />
-                Member locations are intentionally approximate
-              </div>
-            </section>
+            )}
 
-            <aside className="recommendations-panel">
-              <div className="recommendations-heading">
-                <div>
-                  <span className="eyebrow">THOUGHTFUL PICKS</span>
-                  <h2>Recommended spots</h2>
-                </div>
-                <div className="recommendations-actions">
-                  <button
-                    className="refresh-button"
-                    onClick={() => void loadMeeting()}
-                    aria-label="Refresh meeting and recommendations"
-                    title="Refresh"
+            {data.meeting.status === "finalized" && currentParticipant && (
+              <section className="mt-6 rounded-2xl border border-blue-100 bg-blue-50 p-5 sm:p-6">
+                <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                  <div>
+                    <h2 className="font-semibold text-blue-950">Your meeting is finalized</h2>
+                    <p className="mt-1 text-sm text-blue-800">
+                      Get a Valhalla route from your private submitted location. Only your own starting point is shown.
+                    </p>
+                  </div>
+                  <Link
+                    href={`/meetings/${meetingId}/directions`}
+                    className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-700"
                   >
-                    <RefreshIcon />
-                  </button>
-                  <span className="recommendation-count">{data.recommendations.length}</span>
+                    Get directions
+                  </Link>
                 </div>
-              </div>
+              </section>
+            )}
 
-              {data.recommendations.length === 0 ? (
-                <div className="empty-recommendations">
-                  <span className="empty-icon"><PinIcon /></span>
-                  <h3>Recommendations are on their way</h3>
-                  <p>Once enough members share their approximate location, the fairest nearby spots will appear here.</p>
-                </div>
-              ) : (
-                <div className="recommendation-list">
-                  {data.recommendations.map((recommendation) => {
-                    const isSelected = recommendation.id === selectedRecommendation;
-                    const currentParticipant = data.participants.find(
-                      (participant) =>
-                        participant.id === data.currentParticipantId,
-                    );
-                    const myVote = currentParticipant?.votedCandidateId === recommendation.id;
-                    return (
-                      <article
-                        key={recommendation.id}
-                        className={`recommendation-card${isSelected ? " is-selected" : ""}`}
-                        onClick={() => setSelectedRecommendation(recommendation.id)}
-                      >
+            {(error || notice) && (
+              <p
+                className={`mt-5 rounded-lg px-4 py-3 text-sm ${error ? "bg-rose-50 text-rose-700" : "bg-emerald-50 text-emerald-700"}`}
+                role={error ? "alert" : "status"}
+              >
+                {error || notice}
+              </p>
+            )}
+
+            {selectedPresentation ? (
+              <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
+              <div className="flex flex-col gap-4">
+                {recommendations.map((recommendation) => {
+                  const isSelected = recommendation.id === selectedRecommendation;
+                  const myVote =
+                    currentParticipant?.votedCandidateId === recommendation.id;
+                  return (
+                    <RecommendationCard
+                      key={recommendation.id}
+                      venue={recommendation}
+                      selected={isSelected}
+                      onSelect={() => setSelectedRecommendation(recommendation.id)}
+                      actions={
                         <button
-                          className="recommendation-select"
-                          onClick={() => setSelectedRecommendation(recommendation.id)}
-                          aria-label={`Show ${recommendation.venue.name} on map`}
+                          type="button"
+                          disabled={
+                            votePending !== "" ||
+                            data.meeting.status === "finalized" ||
+                            !currentParticipant?.approximateLocation
+                          }
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void voteFor(recommendation.id);
+                          }}
+                          className={`min-h-11 rounded-lg px-4 py-2 text-sm font-medium sm:col-span-2 ${
+                            myVote
+                              ? "bg-emerald-50 text-emerald-700"
+                              : "bg-blue-50 text-blue-700 hover:bg-blue-100"
+                          } disabled:cursor-not-allowed disabled:opacity-60`}
                         >
-                          <span className="recommendation-rank">{String(recommendation.rank).padStart(2, "0")}</span>
-                          <span className="recommendation-copy">
-                            <strong>{recommendation.venue.name}</strong>
-                            <span>{formatPurpose(recommendation.venue.category)}</span>
-                          </span>
-                          <span className={`fairness-badge${recommendation.rank === 1 ? " fairness-best" : ""}`}>
-                            {Math.round(recommendation.fairnessScore)}
-                            <small>FAIR</small>
-                          </span>
+                          {votePending === recommendation.id
+                            ? "Saving…"
+                            : myVote
+                              ? "Vote recorded"
+                              : currentParticipant?.approximateLocation
+                                ? "Vote for this spot"
+                                : "Share your location to vote"}
                         </button>
-                        <div className="recommendation-meta">
-                          <span><ClockIcon /> Up to {recommendation.longestTravelMinutes} min</span>
-                          <span><PeopleIcon /> {recommendation.votes} {recommendation.votes === 1 ? "vote" : "votes"}</span>
-                        </div>
-                        {isSelected && (
-                          <div className="recommendation-detail">
-                            {recommendation.venue.wheelchairAccessible === true && <span>Step-free access</span>}
-                            {recommendation.venue.budgetFriendly === true && <span>Budget-friendly</span>}
-                            {recommendation.venue.openingHours && <span>{recommendation.venue.openingHours}</span>}
-                            <button
-                              className={`button vote-button${myVote ? " button-voted" : ""}`}
-                              disabled={
-                                votePending !== "" ||
-                                data.meeting.status === "finalized" ||
-                                !currentParticipant?.approximateLocation
-                              }
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                void voteFor(recommendation.id);
-                              }}
-                            >
-                              {votePending === recommendation.id
-                                ? "Saving…"
-                                : myVote
-                                  ? "Vote recorded"
-                                  : currentParticipant?.approximateLocation
-                                    ? "Vote for this spot"
-                                    : "Share your location to vote"}
-                            </button>
-                          </div>
-                        )}
-                      </article>
-                    );
-                  })}
+                      }
+                    />
+                  );
+                })}
+              </div>
+              <section
+                aria-label="Recommendation map preview"
+                className="relative min-h-[520px] overflow-hidden rounded-2xl border border-zinc-200 bg-[#f4f7f8] lg:sticky lg:top-5 lg:h-[calc(100vh-3rem)] lg:max-h-[720px]"
+              >
+                <RecommendationsMap
+                  mode={mapMode}
+                  participants={mapParticipants}
+                  recommendations={recommendations}
+                  selectedId={selectedPresentation.id}
+                  onSelect={setSelectedRecommendation}
+                />
+                <div className="absolute right-4 top-4 z-10 flex overflow-hidden rounded-full border border-zinc-200 bg-white text-xs font-medium shadow-sm">
+                  <button
+                    type="button"
+                    aria-pressed={mapMode === "venue"}
+                    onClick={() => setMapMode("venue")}
+                    className={`px-3 py-2 ${mapMode === "venue" ? "bg-zinc-100 text-zinc-900" : "text-zinc-500"}`}
+                  >
+                    Venue
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={mapMode === "members"}
+                    onClick={() => setMapMode("members")}
+                    className={`px-3 py-2 ${mapMode === "members" ? "bg-zinc-100 text-zinc-900" : "text-zinc-500"}`}
+                  >
+                    Members
+                  </button>
                 </div>
-              )}
-              {selected && (
-                <div className="selected-summary">
-                  <span className="selected-summary-icon"><SparkleIcon /></span>
-                  <p><strong>{selected.venue.name}</strong> is {selected.rank === 1 ? "the fairest choice for this group." : `ranked #${selected.rank} by travel fairness.`}</p>
+                <div className="absolute bottom-4 left-4 right-4 z-10 rounded-xl bg-white p-3 shadow-sm">
+                  <p className="font-medium text-zinc-900">
+                    {mapMode === "venue"
+                      ? selectedPresentation.name
+                      : "Member starting points"}
+                  </p>
+                  <p className="text-xs text-zinc-500">
+                    {mapMode === "venue"
+                      ? `${selectedPresentation.dayLabel} · ${selectedPresentation.startTime}`
+                      : "Approximate participant locations"}
+                  </p>
                 </div>
-              )}
-            </aside>
-          </div>
+              </section>
+              </div>
+            ) : (
+              <p className="mt-5 rounded-xl bg-white p-5 text-zinc-600">
+                No recommendations are available yet. Once enough members respond,
+                recommendations will appear here.
+              </p>
+            )}
 
-          <section className="members-strip">
-            <div className="members-strip-title">
-              <span className="eyebrow">THE GROUP</span>
-              <h2>Members</h2>
-            </div>
-            <div className="member-list">
-              {data.participants.map((participant, index) => (
-                <div className="member-chip" key={participant.id}>
-                  <span className={`avatar avatar-${index % 4}`}>
-                    {participant.name.charAt(0).toUpperCase()}
-                  </span>
-                  <span className="member-chip-copy">
-                    <strong>{participant.name}{participant.organizer ? " · host" : ""}</strong>
-                    <small>{participant.approximateLocation ? "Approximate location shared" : "Waiting to respond"}</small>
-                  </span>
-                  <span className={`member-state${participant.approximateLocation ? " is-responded" : ""}`}>
-                    {participant.approximateLocation ? "Here" : "Invited"}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </section>
-        </>
-      )}
-      <footer className="meeting-footer">
-        <span>Made for meeting in the middle.</span>
-        <span>Map data © OpenStreetMap contributors</span>
-      </footer>
-    </main>
-  );
-}
+            {selected && (
+              <div className="mt-6">
+                <p className="rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm text-blue-900">
+                <strong>{selected.venue.name}</strong> is{" "}
+                {selected.rank === 1
+                  ? "the fairest choice for this group."
+                  : `ranked #${selected.rank} by travel fairness.`}
+                <button
+                  type="button"
+                  onClick={() => void loadMeeting()}
+                  className="ml-3 font-semibold text-blue-700 underline"
+                >
+                  Refresh recommendations
+                </button>
+                </p>
+              </div>
+            )}
 
-function LockIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <rect x="3" y="7" width="10" height="7" rx="2" />
-      <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
-    </svg>
-  );
-}
-
-function PinIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z" />
-      <circle cx="12" cy="10" r="2.5" />
-    </svg>
-  );
-}
-
-function ClockIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <circle cx="8" cy="8" r="6" />
-      <path d="M8 4.5V8l2.4 1.5" />
-    </svg>
-  );
-}
-
-function PeopleIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <circle cx="6" cy="5" r="2.2" />
-      <path d="M1.8 13c.3-2.1 1.8-3.4 4.2-3.4s3.9 1.3 4.2 3.4M10.2 3.2a2.1 2.1 0 0 1 0 4.1m1.2 2.4c1.6.3 2.5 1.4 2.8 3.3" />
-    </svg>
-  );
-}
-
-function SparkleIcon() {
-  return (
-    <svg viewBox="0 0 20 20" aria-hidden="true">
-      <path d="m10 1 1.7 6.3L18 9l-6.3 1.7L10 17l-1.7-6.3L2 9l6.3-1.7L10 1Z" />
-      <path d="m16.5 13 .8 2.7 2.7.8-2.7.8-.8 2.7-.8-2.7-2.7-.8 2.7-.8.8-2.7Z" />
-    </svg>
-  );
-}
-
-function RefreshIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M13.5 5.5A5.5 5.5 0 0 0 4 3.6L2.5 5M2.5 5V2.5M2.5 5H5M2.5 10.5A5.5 5.5 0 0 0 12 12.4l1.5-1.4M13.5 11v2.5M13.5 11H11" />
-    </svg>
+            <section className="mt-8 rounded-2xl border border-zinc-200 bg-white p-5 sm:p-6">
+              <h2 className="text-lg font-semibold text-zinc-900">Members</h2>
+              <ul className="mt-4 divide-y divide-zinc-100">
+                {data.participants.map((participant) => (
+                  <li key={participant.id} className="flex items-center justify-between gap-3 py-3">
+                    <span className="flex min-w-0 items-center gap-3">
+                      <span className="grid size-9 flex-none place-items-center rounded-full bg-blue-100 text-sm font-semibold text-blue-700">
+                        {participant.name.charAt(0).toUpperCase()}
+                      </span>
+                      <span className="truncate text-sm font-medium text-zinc-900">
+                        {participant.name}{participant.organizer ? " · host" : ""}
+                      </span>
+                    </span>
+                    <span className="text-sm text-zinc-500">
+                      {participant.responseStatus === "responded" ? "Responded" : "Awaiting response"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </>
+        )}
+      </main>
+    </div>
   );
 }

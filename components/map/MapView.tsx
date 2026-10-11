@@ -19,7 +19,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import type { Coordinates } from "@/types/location";
-import { BASEMAP_STYLE_URL, SYDNEY_CENTER, toLngLat } from "./maplibre";
+import { createMartinMapStyle, SYDNEY_CENTER, toLngLat } from "./maplibre";
 
 const MapContext = createContext<MapLibreMap | null>(null);
 
@@ -47,7 +47,7 @@ export function MapView({ fitTo, focus, padding = 60, children }: MapViewProps) 
 
     const instance = new MapLibreMap({
       container,
-      style: BASEMAP_STYLE_URL,
+      style: createMartinMapStyle(),
       center: SYDNEY_CENTER,
       zoom: 10,
       attributionControl: { compact: true },

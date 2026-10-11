@@ -10,7 +10,7 @@ export type LocationInput = {
 export type GeocodedLocation = {
   label: string;
   coordinates: Coordinates;
-  source?: "mapbox";
+  source?: "photon";
   sourceId?: string;
 };
 

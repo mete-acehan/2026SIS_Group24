@@ -23,8 +23,25 @@ export async function POST(
     }
 
     const body = await readJson(request);
-    if (!isRecord(body) || !isCoordinates(body.coordinates)) {
-      throw new ApiError("coordinates must contain valid latitude and longitude values.", 400);
+    if (
+      !isRecord(body) ||
+      !isCoordinates(body.coordinates) ||
+      !Array.isArray(body.availability) ||
+      body.availability.length < 1 ||
+      body.availability.length > 744 ||
+      body.availability.some(
+        (slot) =>
+          typeof slot !== "string" ||
+          !Number.isFinite(Date.parse(slot)) ||
+          new Date(slot).getUTCMinutes() !== 0 ||
+          new Date(slot).getUTCSeconds() !== 0,
+      ) ||
+      new Set(body.availability).size !== body.availability.length
+    ) {
+      throw new ApiError(
+        "coordinates and between one and 744 unique, whole-hour availability blocks are required.",
+        400,
+      );
     }
     if (body.transportMode !== undefined && !isTransportMode(body.transportMode)) {
       throw new ApiError("transportMode is not supported.", 400);
@@ -33,14 +50,37 @@ export async function POST(
     if (!preferences) throw new ApiError("preferences must contain boolean values.", 400);
 
     const admin = getAdminClient();
-    const participantResult = await admin
+    const [participantResult, meetingResult] = await Promise.all([
+      admin
       .from("meeting_participants")
       .select("transport_mode")
       .eq("id", capability.participantId)
       .eq("meeting_id", meetingId)
-      .maybeSingle();
-    if (participantResult.error) throw new Error("Supabase database request failed.");
+      .maybeSingle(),
+      admin
+        .from("meetings")
+        .select("availability_starts_at, availability_ends_at")
+        .eq("id", meetingId)
+        .maybeSingle(),
+    ]);
+    if (participantResult.error || meetingResult.error) {
+      throw new Error("Supabase database request failed.");
+    }
     if (!participantResult.data) throw new ApiError("Participant not found.", 404);
+    if (!meetingResult.data) throw new ApiError("Meeting not found.", 404);
+
+    const availabilityStart = Date.parse(meetingResult.data.availability_starts_at);
+    const availabilityEnd = Date.parse(meetingResult.data.availability_ends_at);
+    const availability = body.availability.map((slot) => new Date(slot as string).toISOString());
+    if (
+      availability.some((slot) => {
+        const startsAt = Date.parse(slot);
+        return startsAt < availabilityStart || startsAt + 60 * 60_000 > availabilityEnd;
+      })
+    ) {
+      throw new ApiError("Availability blocks must fall within the meeting window.", 400);
+    }
+
     const transportMode = body.transportMode ?? participantResult.data.transport_mode;
     if (!isTransportMode(transportMode)) {
       throw new ApiError("Select a supported transportMode before responding.", 400);
@@ -50,10 +90,13 @@ export async function POST(
     const result = await admin.rpc("submit_meeting_response", {
       p_meeting_id: meetingId,
       p_participant_id: capability.participantId,
-      p_latitude: approximate.latitude,
-      p_longitude: approximate.longitude,
+      p_exact_latitude: body.coordinates.latitude,
+      p_exact_longitude: body.coordinates.longitude,
+      p_approximate_latitude: approximate.latitude,
+      p_approximate_longitude: approximate.longitude,
       p_transport_mode: transportMode,
       p_preferences: preferences,
+      p_availability: availability,
     });
 
     if (result.error) {
@@ -63,7 +106,11 @@ export async function POST(
       if (result.error.message.includes("Participant not found")) {
         throw new ApiError("Participant not found.", 404);
       }
-      console.error("Participant response failed:", result.error.code ?? "unknown");
+      console.error(
+        "Participant response failed:",
+        result.error.code ?? "unknown",
+        result.error.message,
+      );
       throw new ApiError(
         "The participant response could not be saved.",
         result.error.code === "P0001" ? 409 : 503,
@@ -80,7 +127,8 @@ export async function POST(
         transportMode: participant.transport_mode,
         preferences: participant.preferences,
         respondedAt: participant.responded_at,
-        locationPrivacy: "approximately 200-350 metres from the submitted point",
+        locationPrivacy:
+          "The submitted point is stored privately for your directions; group maps show an offset point.",
       },
     });
   } catch (error) {

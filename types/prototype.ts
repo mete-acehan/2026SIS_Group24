@@ -1,14 +1,14 @@
 import type { Coordinates } from "@/types/location";
+import type { TransportMode } from "@/types/travel";
 
 export type MeetupPurpose =
-  | "group-study"
-  | "assignment-work"
-  | "presentation-practice"
-  | "casual-meetup"
+  | "study"
+  | "work"
+  | "presentation"
+  | "casual"
   | "custom";
 
 export type ParticipantStatus = "submitted" | "waiting";
-export type TransportMode = "public-transport" | "driving" | "walking" | "cycling";
 export type LocationType = "home" | "work" | "campus" | "other";
 
 export type MeetupDraft = {
@@ -26,7 +26,7 @@ export type PrototypeParticipant = {
   initials: string;
   avatarClass: string;
   origin: string;
-  coordinates: Coordinates;
+  coordinates: Coordinates | null;
   status: ParticipantStatus;
 };
 
@@ -44,8 +44,10 @@ export type LocationSelection = {
 };
 
 export type MeetingPreferences = {
-  venueTypes: string[];
-  requirements: string[];
+  activityCategory?: "coffee" | "food" | "activities" | "other";
+  wheelchairAccessible: boolean;
+  openLate: boolean;
+  budgetFriendly: boolean;
   maxTravelMinutes: number;
 };
 
@@ -76,6 +78,9 @@ export type Recommendation = {
   longestTravelMinutes: number;
   availabilityLabel: string;
   allAvailable: boolean;
+  scheduledStartsAt: string;
+  availableParticipantIds: string[];
+  votes: number;
   tags: string[];
   coordinates: Coordinates;
   journeys: ParticipantJourney[];

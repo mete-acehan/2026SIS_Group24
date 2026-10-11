@@ -11,6 +11,7 @@ import {
   type MeetingPreferences,
   type TransportMode,
 } from "./shared";
+import { getOpenMeetingStartTimes } from "./venue-hours";
 import { getTravelMatrix } from "./valhalla-matrix";
 
 type Participant = {
@@ -39,6 +40,8 @@ type Candidate = {
   id: string;
   venue: Venue;
   rank: number;
+  scheduledStartsAt: string;
+  availableParticipantIds: string[];
   fairnessScore: number;
   averageTravelMinutes: number;
   longestTravelMinutes: number;
@@ -159,10 +162,12 @@ function normalizeVenue(value: unknown): Venue | null {
 
 export async function buildRecommendations(meetingId: string): Promise<Candidate[]> {
   const admin = getAdminClient();
-  const [meetingResult, participantsResult] = await Promise.all([
+  const [meetingResult, participantsResult, availabilityResult] = await Promise.all([
     admin
       .from("meetings")
-      .select("status, preferences, max_travel_minutes")
+      .select(
+        "status, preferences, max_travel_minutes, duration_minutes, availability_starts_at, availability_ends_at",
+      )
       .eq("id", meetingId)
       .maybeSingle(),
     admin
@@ -172,15 +177,20 @@ export async function buildRecommendations(meetingId: string): Promise<Candidate
       )
       .eq("meeting_id", meetingId)
       .eq("status", "responded"),
+    admin
+      .from("meeting_availability")
+      .select("participant_id, slot_starts_at")
+      .eq("meeting_id", meetingId),
   ]);
 
-  if (meetingResult.error || participantsResult.error) {
+  if (meetingResult.error || participantsResult.error || availabilityResult.error) {
     throw new Error("Supabase database request failed.");
   }
   if (!meetingResult.data) throw new ApiError("Meeting not found.", 404);
   if (meetingResult.data.status === "finalized" || meetingResult.data.status === "cancelled") {
     throw new ApiError("This meeting can no longer be changed.", 409);
   }
+  const meetingDurationMinutes = meetingResult.data.duration_minutes;
 
   const participants: Participant[] = (participantsResult.data ?? []).map((participant) => {
     const latitude = participant.approximate_latitude;
@@ -205,6 +215,54 @@ export async function buildRecommendations(meetingId: string): Promise<Candidate
   });
   if (participants.length < 2) {
     throw new ApiError("At least two members must respond before recommendations are generated.", 422);
+  }
+
+  const availabilityByParticipant = new Map<string, Set<number>>();
+  for (const slot of availabilityResult.data ?? []) {
+    const slots = availabilityByParticipant.get(slot.participant_id) ?? new Set<number>();
+    slots.add(Date.parse(slot.slot_starts_at));
+    availabilityByParticipant.set(slot.participant_id, slots);
+  }
+
+  const durationHours = Math.ceil(meetingResult.data.duration_minutes / 60);
+  const availabilityEnd = Date.parse(meetingResult.data.availability_ends_at);
+  const possibleStarts = new Set<number>();
+  for (const slots of availabilityByParticipant.values()) {
+    for (const start of slots) {
+      if (start + meetingResult.data.duration_minutes * 60_000 <= availabilityEnd) {
+        possibleStarts.add(start);
+      }
+    }
+  }
+
+  const schedules = [...possibleStarts]
+    .map((startsAt) => ({
+      startsAt,
+      availableParticipantIds: participants
+        .filter((participant) => {
+          const slots = availabilityByParticipant.get(participant.id);
+          return (
+            slots !== undefined &&
+            Array.from({ length: durationHours }, (_, index) =>
+              slots.has(startsAt + index * 60 * 60_000),
+            ).every(Boolean)
+          );
+        })
+        .map((participant) => participant.id),
+    }))
+    .filter((schedule) => schedule.availableParticipantIds.length >= 2)
+    .sort(
+      (first, second) =>
+        second.availableParticipantIds.length - first.availableParticipantIds.length ||
+        first.startsAt - second.startsAt,
+    )
+    .slice(0, 8);
+
+  if (schedules.length === 0) {
+    throw new ApiError(
+      "No meeting times have at least two members available for the full duration.",
+      422,
+    );
   }
 
   const locations = participants.map((participant) => ({
@@ -255,17 +313,34 @@ export async function buildRecommendations(meetingId: string): Promise<Candidate
   if (normalizedVenues.some((venue) => venue === null)) {
     throw new Error("Supabase returned an invalid OSM venue record.");
   }
-  const venues = normalizedVenues
+  const venuesWithOpenSchedules = normalizedVenues
     .filter((venue): venue is Venue => venue !== null)
     .filter((venue) => venueMatchesPreferences(venue, preferences))
+    .map((venue) => ({
+      venue,
+      openStarts: getOpenMeetingStartTimes(
+        venue,
+        schedules.map((schedule) => schedule.startsAt),
+        meetingDurationMinutes,
+      ),
+    }))
+    .filter(({ openStarts }) => openStarts.size > 0)
     .sort(
       (first, second) =>
-        distanceMeters(centroid, first.location) - distanceMeters(centroid, second.location),
+        distanceMeters(centroid, first.venue.location) -
+        distanceMeters(centroid, second.venue.location),
     )
     .slice(0, 24);
+  const venues = venuesWithOpenSchedules.map(({ venue }) => venue);
+  const openStartsByVenue = new Map(
+    venuesWithOpenSchedules.map(({ venue, openStarts }) => [venue, openStarts] as const),
+  );
 
   if (venues.length === 0) {
-    throw new ApiError("No nearby venues match this group's preferences.", 422);
+    throw new ApiError(
+      "No nearby public venues are known to be open during the available meeting times and match this group's preferences.",
+      422,
+    );
   }
 
   const groupedParticipants = new Map<TransportMode, Participant[]>();
@@ -289,14 +364,25 @@ export async function buildRecommendations(meetingId: string): Promise<Candidate
       ),
     })),
   );
+  const legsByParticipant = new Map(
+    matrices.flatMap((group) =>
+      group.participants.map((participant, index) => [
+        participant.id,
+        group.matrix[index],
+      ] as const),
+    ),
+  );
 
   const candidates: Candidate[] = [];
   for (const [venueIndex, venue] of venues.entries()) {
-    const travelByMember: Candidate["travelByMember"] = [];
-    let reachable = true;
-    for (const group of matrices) {
-      for (const [participantIndex, participant] of group.participants.entries()) {
-        const leg = group.matrix[participantIndex][venueIndex];
+    for (const schedule of schedules) {
+      if (!openStartsByVenue.get(venue)?.has(schedule.startsAt)) continue;
+      const attendees = new Set(schedule.availableParticipantIds);
+      const travelByMember: Candidate["travelByMember"] = [];
+      let reachable = true;
+      for (const participant of participants) {
+        if (!attendees.has(participant.id)) continue;
+        const leg = legsByParticipant.get(participant.id)?.[venueIndex];
         if (!leg) {
           reachable = false;
           break;
@@ -308,35 +394,47 @@ export async function buildRecommendations(meetingId: string): Promise<Candidate
           durationMinutes: Math.round(leg.durationMinutes),
           distanceMeters: Math.round(leg.distanceMeters),
         });
+        const memberTravelLimit = participant.preferences.maxTravelMinutes;
+        if (
+          memberTravelLimit !== undefined &&
+          Math.round(leg.durationMinutes) > memberTravelLimit
+        ) {
+          reachable = false;
+          break;
+        }
       }
-      if (!reachable) break;
-    }
-    if (!reachable || travelByMember.length !== participants.length) continue;
+      if (!reachable || travelByMember.length !== attendees.size) continue;
 
-    const durations = travelByMember.map((travel) => travel.durationMinutes);
-    const averageTravelMinutes = durations.reduce((sum, time) => sum + time, 0) / durations.length;
-    const longestTravelMinutes = Math.max(...durations);
-    if (
-      meetingResult.data.max_travel_minutes !== null &&
-      longestTravelMinutes > meetingResult.data.max_travel_minutes
-    ) {
-      continue;
+      const durations = travelByMember.map((travel) => travel.durationMinutes);
+      const averageTravelMinutes = durations.reduce((sum, time) => sum + time, 0) / durations.length;
+      const longestTravelMinutes = Math.max(...durations);
+      if (
+        meetingResult.data.max_travel_minutes !== null &&
+        longestTravelMinutes > meetingResult.data.max_travel_minutes
+      ) {
+        continue;
+      }
+      const weightedTravelMinutes = longestTravelMinutes * 0.65 + averageTravelMinutes * 0.35;
+      candidates.push({
+        id: randomUUID(),
+        venue,
+        rank: 0,
+        scheduledStartsAt: new Date(schedule.startsAt).toISOString(),
+        availableParticipantIds: schedule.availableParticipantIds,
+        fairnessScore: Math.round((100 / (1 + weightedTravelMinutes / 60)) * 10) / 10,
+        averageTravelMinutes: Math.round(averageTravelMinutes * 10) / 10,
+        longestTravelMinutes,
+        travelByMember,
+        weightedTravelMinutes,
+      });
     }
-    const weightedTravelMinutes = longestTravelMinutes * 0.65 + averageTravelMinutes * 0.35;
-    candidates.push({
-      id: randomUUID(),
-      venue,
-      rank: 0,
-      fairnessScore: Math.round((100 / (1 + weightedTravelMinutes / 60)) * 10) / 10,
-      averageTravelMinutes: Math.round(averageTravelMinutes * 10) / 10,
-      longestTravelMinutes,
-      travelByMember,
-      weightedTravelMinutes,
-    });
   }
 
   candidates.sort(
-    (first, second) => first.weightedTravelMinutes - second.weightedTravelMinutes,
+    (first, second) =>
+      second.availableParticipantIds.length - first.availableParticipantIds.length ||
+      first.weightedTravelMinutes - second.weightedTravelMinutes ||
+      Date.parse(first.scheduledStartsAt) - Date.parse(second.scheduledStartsAt),
   );
   const ranked = candidates.slice(0, 12).map((candidate, index) => ({
     ...candidate,
@@ -352,7 +450,11 @@ export async function buildRecommendations(meetingId: string): Promise<Candidate
       id: candidate.id,
       venue_osm_type: candidate.venue.osmType,
       venue_osm_id: candidate.venue.osmId,
-      venue: candidate.venue,
+      venue: {
+        ...candidate.venue,
+        availableParticipantIds: candidate.availableParticipantIds,
+      },
+      scheduled_starts_at: candidate.scheduledStartsAt,
       rank: candidate.rank,
       fairness_score: candidate.fairnessScore,
       average_travel_minutes: candidate.averageTravelMinutes,

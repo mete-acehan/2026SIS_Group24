@@ -16,6 +16,7 @@ export type ValidationResult<T> =
     };
 
 const MAX_GEOCODE_LIMIT = 10;
+const MAX_GEOCODE_QUERY_LENGTH = 200;
 
 export function validateGeocodeRequest(input: unknown): ValidationResult<GeocodeRequest> {
   if (!isPlainObject(input)) {
@@ -35,6 +36,11 @@ export function validateGeocodeRequest(input: unknown): ValidationResult<Geocode
 
   if (normalizedQuery.length === 0) {
     errors.push({ field: "query", message: "Query is required." });
+  } else if (normalizedQuery.length > MAX_GEOCODE_QUERY_LENGTH) {
+    errors.push({
+      field: "query",
+      message: `Query must be at most ${MAX_GEOCODE_QUERY_LENGTH} characters.`,
+    });
   }
 
   if (limit !== undefined) {

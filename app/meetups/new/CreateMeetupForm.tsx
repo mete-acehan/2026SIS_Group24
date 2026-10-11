@@ -4,17 +4,19 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import type { MeetingSession } from "@/lib/meetings/client";
+import { sydneyDateTimeLocalToIso } from "@/lib/meetings/availability-client";
 import type { MeetupPurpose } from "@/types/prototype";
 
 import { useMeetupFlow } from "../_state/MeetupFlowProvider";
 
 const PURPOSES = [
-  { id: "group-study", label: "Group Study", icon: "📚" },
-  { id: "assignment-work", label: "Assignment Work", icon: "💻" },
-  { id: "presentation-practice", label: "Presentation Practice", icon: "🎤" },
-  { id: "casual-meetup", label: "Casual Meetup", icon: "☕" },
+  { id: "study", label: "Group Study", icon: "📚" },
+  { id: "work", label: "Assignment Work", icon: "💻" },
+  { id: "presentation", label: "Presentation Practice", icon: "🎤" },
+  { id: "casual", label: "Casual Meetup", icon: "☕" },
   { id: "custom", label: "Custom", icon: "✏️" },
-] as const;
+] as const satisfies readonly { id: MeetupPurpose; label: string; icon: string }[];
 
 const DURATIONS = [
   "30 min",
@@ -23,7 +25,7 @@ const DURATIONS = [
   "2 hours",
   "2.5 hours",
   "3 hours",
-  "4+ hours",
+  "3.5 hours",
 ] as const;
 
 const DURATION_MINUTES: Record<(typeof DURATIONS)[number], number> = {
@@ -33,7 +35,7 @@ const DURATION_MINUTES: Record<(typeof DURATIONS)[number], number> = {
   "2 hours": 120,
   "2.5 hours": 150,
   "3 hours": 180,
-  "4+ hours": 240,
+  "3.5 hours": 210,
 };
 
 type CreateMeetupFormProps = {
@@ -46,22 +48,28 @@ export function CreateMeetupForm({
   initialLatestEnd,
 }: CreateMeetupFormProps) {
   const router = useRouter();
-  const { dispatch } = useMeetupFlow();
+  const { dispatch, setSession } = useMeetupFlow();
   const [name, setName] = useState("");
-  const [purpose, setPurpose] = useState<(typeof PURPOSES)[number]["id"]>(
-    "assignment-work",
-  );
+  const [organizerName, setOrganizerName] = useState("");
+  const [invitees, setInvitees] = useState("");
+  const [purpose, setPurpose] = useState<MeetupPurpose>("work");
   const [customPurpose, setCustomPurpose] = useState("");
   const [earliestStart, setEarliestStart] = useState(initialEarliestStart);
   const [latestEnd, setLatestEnd] = useState(initialLatestEnd);
   const [duration, setDuration] = useState<(typeof DURATIONS)[number]>("2 hours");
   const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
 
-  function handleSubmit(event: React.FormEvent) {
+  async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     const trimmedName = name.trim();
     if (!trimmedName) {
       setError("Enter a name for your meetup.");
+      return;
+    }
+    const trimmedOrganizerName = organizerName.trim();
+    if (!trimmedOrganizerName) {
+      setError("Enter your name so the group can identify your response.");
       return;
     }
     const trimmedCustomPurpose = customPurpose.trim();
@@ -69,24 +77,123 @@ export function CreateMeetupForm({
       setError("Enter a custom purpose for your meetup.");
       return;
     }
-    if (new Date(latestEnd) <= new Date(earliestStart)) {
+    let availabilityStartsAt: string;
+    let availabilityEndsAt: string;
+    try {
+      availabilityStartsAt = sydneyDateTimeLocalToIso(earliestStart);
+      availabilityEndsAt = sydneyDateTimeLocalToIso(latestEnd);
+    } catch (dateError) {
+      setError(dateError instanceof Error ? dateError.message : "Choose valid Australia/Sydney meeting dates.");
+      return;
+    }
+    const windowMilliseconds = Date.parse(availabilityEndsAt) - Date.parse(availabilityStartsAt);
+    if (windowMilliseconds <= 0) {
       setError("The latest end time must be after the earliest start time.");
+      return;
+    }
+    if (windowMilliseconds < DURATION_MINUTES[duration] * 60_000) {
+      setError("The availability window must be at least as long as the meeting.");
+      return;
+    }
+    if (windowMilliseconds > 31 * 24 * 60 * 60_000) {
+      setError("The availability window cannot be longer than 31 days.");
+      return;
+    }
+
+    const draft = {
+      name: trimmedName,
+      purpose,
+      customPurpose: purpose === "custom" ? trimmedCustomPurpose : undefined,
+      earliestStart,
+      latestEnd,
+      durationMinutes: DURATION_MINUTES[duration],
+    };
+    const inviteeNames = invitees
+      .split(/[\n,]/)
+      .map((invitee) => invitee.trim())
+      .filter(Boolean);
+    if (inviteeNames.length > 29) {
+      setError("A meeting can include up to 29 invitees plus you.");
       return;
     }
 
     setError("");
-    dispatch({
-      type: "save-draft",
-      draft: {
-        name: trimmedName,
-        purpose: purpose as MeetupPurpose,
-        customPurpose: purpose === "custom" ? trimmedCustomPurpose : undefined,
-        earliestStart,
-        latestEnd,
-        durationMinutes: DURATION_MINUTES[duration],
-      },
-    });
-    router.push("/meetups/invite");
+    setPending(true);
+    try {
+      const response = await fetch("/api/meetings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: draft.name,
+          purpose: draft.purpose,
+          customPurpose: draft.customPurpose,
+          startsAt: availabilityStartsAt,
+          endsAt: new Date(Date.parse(availabilityStartsAt) + draft.durationMinutes * 60_000).toISOString(),
+          availabilityStartsAt,
+          availabilityEndsAt,
+          durationMinutes: draft.durationMinutes,
+          transportMode: "public_transport",
+          maxTravelMinutes: 30,
+          preferences: {},
+          organizerName: trimmedOrganizerName,
+          invitees: inviteeNames,
+        }),
+      });
+      const payload: unknown = await response.json();
+      if (
+        !response.ok ||
+        !isRecord(payload) ||
+        !isRecord(payload.meeting) ||
+        typeof payload.meeting.id !== "string" ||
+        typeof payload.organizerToken !== "string" ||
+        !Array.isArray(payload.participants)
+      ) {
+        throw new Error(
+          isRecord(payload) && typeof payload.error === "string"
+            ? payload.error
+            : "The meeting could not be created.",
+        );
+      }
+
+      const createdParticipants = payload.participants.filter(isCreatedParticipant);
+      const converted = createdParticipants.map((participant) => ({
+        id: participant.id,
+        name: participant.displayName,
+        organizer: participant.organizer,
+        inviteToken: participant.inviteToken,
+        inviteUrl: participant.inviteUrl,
+      }));
+      const organizerInvite = converted.find((participant) => participant.organizer);
+      if (!organizerInvite || converted.length !== inviteeNames.length + 1) {
+        throw new Error("The meeting was created, but its invitation details were incomplete.");
+      }
+
+      const session: MeetingSession = {
+        meetingId: payload.meeting.id,
+        organizerToken: payload.organizerToken,
+        organizerInvite,
+        invites: converted.filter((participant) => !participant.organizer),
+        draft,
+        selectedAvailability: [],
+        locationQuery: "",
+        coordinates: null,
+        transportMode: "public_transport",
+        preferences: {
+          wheelchairAccessible: false,
+          openLate: false,
+          budgetFriendly: false,
+          maxTravelMinutes: 30,
+        },
+        selectedCandidateId: "",
+      };
+      setSession(session);
+      dispatch({ type: "save-draft", draft });
+      router.push("/meetups/invite");
+    } catch (createError) {
+      setError(createError instanceof Error ? createError.message : "The meeting could not be created.");
+    } finally {
+      setPending(false);
+    }
   }
 
   return (
@@ -126,6 +233,19 @@ export function CreateMeetupForm({
           onSubmit={handleSubmit}
           className="mt-8 rounded-2xl border border-zinc-200 bg-white p-8"
         >
+          <label htmlFor="organizer-name" className="block text-sm font-medium text-zinc-900">
+            Your name
+          </label>
+          <input
+            id="organizer-name"
+            type="text"
+            value={organizerName}
+            onChange={(event) => setOrganizerName(event.target.value)}
+            maxLength={80}
+            required
+            className="mt-2 w-full rounded-lg border border-zinc-300 px-4 py-2.5 text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+          />
+
           <label htmlFor="meetup-name" className="block text-sm font-medium text-zinc-900">
             Meetup name
           </label>
@@ -189,12 +309,26 @@ export function CreateMeetupForm({
             ) : null}
           </fieldset>
 
+          <div className="mt-8">
+            <label htmlFor="invitee-names" className="block text-sm font-medium text-zinc-900">
+              Invitees <span className="font-normal text-zinc-500">(optional; one name per line)</span>
+            </label>
+            <textarea
+              id="invitee-names"
+              value={invitees}
+              onChange={(event) => setInvitees(event.target.value)}
+              rows={3}
+              placeholder={"Maya Patel\nJordan Smith"}
+              className="mt-2 w-full rounded-lg border border-zinc-300 px-4 py-2.5 text-zinc-900 placeholder:text-zinc-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            />
+          </div>
+
           <fieldset className="mt-8">
             <legend className="text-sm font-medium text-zinc-900">
               Date and time window
             </legend>
             <p className="mt-1 text-sm text-zinc-500">
-              Members will mark their availability within this window.
+              Members will select one-hour availability blocks within this window. Keep it to 31 days or less.
             </p>
             <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
@@ -267,13 +401,37 @@ export function CreateMeetupForm({
             </Link>
             <button
               type="submit"
-              className="flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-700"
+              disabled={pending}
+              className="flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-wait disabled:opacity-60"
             >
-              Create &amp; Invite Group →
+              {pending ? "Creating meeting…" : "Create & Invite Group →"}
             </button>
           </div>
         </form>
       </main>
     </div>
+  );
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isCreatedParticipant(
+  value: unknown,
+): value is {
+  id: string;
+  displayName: string;
+  organizer: boolean;
+  inviteToken: string;
+  inviteUrl: string;
+} {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.displayName === "string" &&
+    typeof value.organizer === "boolean" &&
+    typeof value.inviteToken === "string" &&
+    typeof value.inviteUrl === "string"
   );
 }

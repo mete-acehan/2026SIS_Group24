@@ -3,12 +3,19 @@
 import {
   createContext,
   useContext,
+  useEffect,
   useReducer,
+  useState,
+  startTransition,
   type Dispatch,
   type ReactNode,
 } from "react";
 
-import { createDemoFixture } from "@/lib/demo/convene-demo";
+import {
+  readMeetingSession,
+  saveMeetingSession,
+  type MeetingSession,
+} from "@/lib/meetings/client";
 import type {
   LocationSelection,
   MeetingPreferences,
@@ -22,6 +29,7 @@ type MeetupFlowAction =
   | { type: "save-draft"; draft: MeetupDraft }
   | { type: "toggle-availability"; slotId: string }
   | { type: "clear-availability" }
+  | { type: "restore-availability"; slots: string[] }
   | { type: "save-locations"; locations: LocationSelection[] }
   | { type: "save-preferences"; preferences: MeetingPreferences }
   | { type: "set-participant-status"; participantId: string; status: ParticipantStatus }
@@ -32,9 +40,38 @@ type MeetupFlowAction =
 type MeetupFlowContextValue = {
   state: MeetupFlowState;
   dispatch: Dispatch<MeetupFlowAction>;
+  session: MeetingSession | null;
+  updateSession: (patch: Partial<MeetingSession>) => void;
+  setSession: (session: MeetingSession) => void;
+  sessionReady: boolean;
 };
 
 const MeetupFlowContext = createContext<MeetupFlowContextValue | null>(null);
+const EMPTY_STATE: MeetupFlowState = {
+  draft: {
+    name: "",
+    purpose: "work",
+    earliestStart: "",
+    latestEnd: "",
+    durationMinutes: 120,
+  },
+  organizerId: "",
+  currentParticipantId: "",
+  participants: [],
+  availabilityDays: [],
+  selectedAvailability: [],
+  locations: [],
+  preferences: {
+    wheelchairAccessible: false,
+    openLate: false,
+    budgetFriendly: false,
+    maxTravelMinutes: 30,
+  },
+  recommendations: [],
+  selectedRecommendationId: "",
+  votes: {},
+  confirmedRecommendationId: null,
+};
 
 function meetupFlowReducer(state: MeetupFlowState, action: MeetupFlowAction): MeetupFlowState {
   switch (action.type) {
@@ -61,6 +98,8 @@ function meetupFlowReducer(state: MeetupFlowState, action: MeetupFlowAction): Me
     }
     case "clear-availability":
       return { ...state, selectedAvailability: [] };
+    case "restore-availability":
+      return { ...state, selectedAvailability: action.slots };
     case "save-locations":
       return { ...state, locations: action.locations };
     case "save-preferences":
@@ -110,7 +149,7 @@ function getAvailabilityDays(draft: MeetupDraft): AvailabilityDay[] {
     }).format(date);
 
     days.push({
-      id: `${weekday.toLowerCase()}-${date.getUTCDate()}`,
+      id: date.toISOString().slice(0, 10),
       weekday,
       date: dateLabel,
     });
@@ -120,10 +159,43 @@ function getAvailabilityDays(draft: MeetupDraft): AvailabilityDay[] {
 }
 
 export function MeetupFlowProvider({ children }: { children: ReactNode }) {
-  const [state, dispatch] = useReducer(meetupFlowReducer, undefined, createDemoFixture);
+  const [state, dispatch] = useReducer(meetupFlowReducer, EMPTY_STATE);
+  const [session, setSession] = useState<MeetingSession | null>(null);
+  const [sessionReady, setSessionReady] = useState(false);
+
+  useEffect(() => {
+    try {
+      const saved = readMeetingSession();
+      if (saved) {
+        startTransition(() => {
+          setSession(saved);
+          dispatch({ type: "save-draft", draft: saved.draft });
+          dispatch({ type: "restore-availability", slots: saved.selectedAvailability });
+          dispatch({ type: "save-preferences", preferences: saved.preferences });
+          dispatch({ type: "select-recommendation", recommendationId: saved.selectedCandidateId });
+        });
+      }
+    } catch (error) {
+      console.error("Saved meeting session could not be restored:", error);
+    } finally {
+      setSessionReady(true);
+    }
+  }, []);
+
+  function persistSession(next: MeetingSession) {
+    saveMeetingSession(next);
+    setSession(next);
+  }
+
+  function updateSession(patch: Partial<MeetingSession>) {
+    if (!session) throw new Error("Create a meeting before updating its session.");
+    persistSession({ ...session, ...patch });
+  }
 
   return (
-    <MeetupFlowContext.Provider value={{ state, dispatch }}>
+    <MeetupFlowContext.Provider
+      value={{ state, dispatch, session, updateSession, setSession: persistSession, sessionReady }}
+    >
       {children}
     </MeetupFlowContext.Provider>
   );

@@ -19,6 +19,7 @@ export type MeetingPreferences = {
   wheelchairAccessible?: boolean;
   openLate?: boolean;
   budgetFriendly?: boolean;
+  maxTravelMinutes?: number;
 };
 
 export type Coordinates = {
@@ -93,6 +94,18 @@ export function parsePreferences(value: unknown): MeetingPreferences | null {
       if (typeof value[key] !== "boolean") return null;
       preferences[key] = value[key];
     }
+  }
+  if (value.maxTravelMinutes !== undefined) {
+    if (
+      typeof value.maxTravelMinutes !== "number" ||
+      !Number.isInteger(value.maxTravelMinutes) ||
+      value.maxTravelMinutes < 10 ||
+      value.maxTravelMinutes > 90 ||
+      value.maxTravelMinutes % 5 !== 0
+    ) {
+      return null;
+    }
+    preferences.maxTravelMinutes = value.maxTravelMinutes;
   }
   return preferences;
 }

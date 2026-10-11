@@ -20,6 +20,8 @@ type CreateMeetingInput = {
   customPurpose: string | null;
   startsAt: string;
   endsAt: string;
+  availabilityStartsAt: string;
+  availabilityEndsAt: string;
   durationMinutes: number;
   transportMode: TransportMode;
   maxTravelMinutes: number | null;
@@ -74,22 +76,28 @@ export function validateCreateMeeting(input: unknown): CreateMeetingInput {
   const customPurpose =
     purpose === "custom" ? requiredText(input.customPurpose, "customPurpose", 80) : null;
 
-  if (
-    typeof input.startsAt !== "string" ||
-    !Number.isFinite(Date.parse(input.startsAt)) ||
-    typeof input.endsAt !== "string" ||
-    !Number.isFinite(Date.parse(input.endsAt)) ||
-    Date.parse(input.endsAt) <= Date.parse(input.startsAt)
-  ) {
-    throw new ApiError("startsAt and endsAt must be valid and endsAt must be later.", 400);
-  }
-
   const durationMinutes = input.durationMinutes;
   if (
     typeof durationMinutes !== "number" ||
     ![30, 60, 90, 120, 150, 180, 210].includes(durationMinutes)
   ) {
     throw new ApiError("durationMinutes must be a supported 30-minute increment.", 400);
+  }
+
+  const availabilityStartsAt = input.availabilityStartsAt ?? input.startsAt;
+  const availabilityEndsAt = input.availabilityEndsAt ?? input.endsAt;
+  if (
+    typeof availabilityStartsAt !== "string" ||
+    !Number.isFinite(Date.parse(availabilityStartsAt)) ||
+    typeof availabilityEndsAt !== "string" ||
+    !Number.isFinite(Date.parse(availabilityEndsAt)) ||
+    Date.parse(availabilityEndsAt) - Date.parse(availabilityStartsAt) < durationMinutes * 60_000 ||
+    Date.parse(availabilityEndsAt) - Date.parse(availabilityStartsAt) > 31 * 24 * 60 * 60_000
+  ) {
+    throw new ApiError(
+      "The availability window must be valid, at least as long as the meeting, and no longer than 31 days.",
+      400,
+    );
   }
 
   let maxTravelMinutes: number | null = null;
@@ -122,8 +130,10 @@ export function validateCreateMeeting(input: unknown): CreateMeetingInput {
     title,
     purpose,
     customPurpose,
-    startsAt: new Date(input.startsAt).toISOString(),
-    endsAt: new Date(input.endsAt).toISOString(),
+    startsAt: new Date(availabilityStartsAt).toISOString(),
+    endsAt: new Date(Date.parse(availabilityStartsAt) + durationMinutes * 60_000).toISOString(),
+    availabilityStartsAt: new Date(availabilityStartsAt).toISOString(),
+    availabilityEndsAt: new Date(availabilityEndsAt).toISOString(),
     durationMinutes,
     transportMode: input.transportMode,
     maxTravelMinutes,
@@ -165,6 +175,8 @@ export async function createMeeting(
       custom_purpose: input.customPurpose,
       starts_at: input.startsAt,
       ends_at: input.endsAt,
+      availability_starts_at: input.availabilityStartsAt,
+      availability_ends_at: input.availabilityEndsAt,
       duration_minutes: input.durationMinutes,
       transport_mode: input.transportMode,
       max_travel_minutes: input.maxTravelMinutes,

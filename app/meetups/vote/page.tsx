@@ -2,46 +2,108 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 
 import { MeetupHeader } from "../_components/meetup-header";
-import { Avatar, CheckIcon, ScoreRing } from "../_components/prototype-ui";
+import { CheckIcon, ScoreRing } from "../_components/prototype-ui";
 import { useMeetupFlow } from "../_state/MeetupFlowProvider";
+import { useMeetingSnapshot } from "../_state/useMeetingSnapshot";
+import { meetingRequest } from "@/lib/meetings/client";
+import { presentRecommendation } from "@/lib/meetings/presentation";
 
 export default function VotePage() {
   const router = useRouter();
-  const { state, dispatch } = useMeetupFlow();
-  const currentVote = state.votes[state.currentParticipantId] ?? state.selectedRecommendationId;
+  const { state, session, updateSession } = useMeetupFlow();
+  const { data, loading, error, refresh } = useMeetingSnapshot();
+  const [pending, setPending] = useState("");
+  const [actionError, setActionError] = useState("");
+  const recommendations = data?.meeting
+    ? data.recommendations.map((candidate) => presentRecommendation(candidate, data.meeting, data.responses.responded))
+    : [];
+  const currentVote = data?.participants.find((participant) => participant.id === data.currentParticipantId)?.votedCandidateId;
+  const selectedCandidateId = currentVote || session?.selectedCandidateId || recommendations[0]?.id || "";
+  const voteWinner = data
+    ? [...data.recommendations].sort((first, second) => second.votes - first.votes || first.rank - second.rank)[0]
+    : undefined;
+  const finalCandidateId = voteWinner?.id ?? selectedCandidateId;
+  const currentParticipant = data?.participants.find((participant) => participant.id === data.currentParticipantId);
+  const isOrganizer = currentParticipant?.organizer === true;
 
-  function voteCount(recommendationId: string) {
-    return Object.values(state.votes).filter((vote) => vote === recommendationId).length;
+  async function castVote(candidateId: string) {
+    if (!session) return;
+    setPending(candidateId);
+    setActionError("");
+    try {
+      await meetingRequest(
+        `/api/meetings/${encodeURIComponent(session.meetingId)}/votes`,
+        session.organizerInvite.inviteToken,
+        { method: "POST", body: JSON.stringify({ candidateId }) },
+      );
+      updateSession({ selectedCandidateId: candidateId });
+      await refresh();
+    } catch (voteError) {
+      setActionError(voteError instanceof Error ? voteError.message : "Your vote could not be saved.");
+    } finally {
+      setPending("");
+    }
   }
 
-  function finalise() {
-    const winner = [...state.recommendations].sort((a, b) => voteCount(b.id) - voteCount(a.id) || b.score - a.score)[0];
-    dispatch({ type: "confirm-recommendation", recommendationId: winner.id });
-    router.push("/meetups/confirmed");
+  async function finalizeMeeting() {
+    if (!session || !finalCandidateId) return;
+    setPending("finalize");
+    setActionError("");
+    try {
+      await meetingRequest(
+        `/api/meetings/${encodeURIComponent(session.meetingId)}/finalize`,
+        session.organizerToken,
+        { method: "POST", body: JSON.stringify({ candidateId: finalCandidateId }) },
+      );
+      router.push("/meetups/confirmed");
+    } catch (finalizeError) {
+      setActionError(finalizeError instanceof Error ? finalizeError.message : "The meeting could not be finalized.");
+    } finally {
+      setPending("");
+    }
   }
 
   return (
     <div className="min-h-screen bg-zinc-50">
       <MeetupHeader backHref="/meetups/recommendations" />
       <main className="mx-auto w-full max-w-5xl px-5 py-8 sm:px-8 sm:py-10">
-        <p className="text-sm font-semibold tracking-wide text-blue-600">{state.draft.name.toUpperCase()}</p><h1 className="mt-1 text-3xl font-semibold text-zinc-900">Group voting</h1><p className="mt-2 text-zinc-500">Choose the option that works best. You can change your vote before the result is finalised.</p>
+        <p className="text-sm font-semibold tracking-wide text-blue-600">{(data?.meeting.title ?? state.draft.name).toUpperCase()}</p>
+        <h1 className="mt-1 text-3xl font-semibold text-zinc-900">Group voting</h1>
+        <p className="mt-2 text-zinc-500">Votes are saved for your personal invite and can be changed before finalization.</p>
+        {loading ? <p role="status" className="mt-5 text-zinc-600">Loading options…</p> : null}
+        {error || actionError ? <p role="alert" className="mt-5 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-700">{actionError || error}</p> : null}
 
-        <fieldset className="mt-7 grid gap-4 lg:grid-cols-3"><legend className="sr-only">Meeting options</legend>{state.recommendations.map((recommendation) => {
-          const selected = currentVote === recommendation.id;
-          const voters = Object.entries(state.votes).filter(([, vote]) => vote === recommendation.id).map(([participantId]) => state.participants.find((participant) => participant.id === participantId)).filter((participant) => participant !== undefined);
-          return <button key={recommendation.id} type="button" aria-pressed={selected} onClick={() => dispatch({ type: "cast-vote", participantId: state.currentParticipantId, recommendationId: recommendation.id })} className={`rounded-2xl border bg-white p-5 text-left transition ${selected ? "border-blue-500 ring-2 ring-blue-100" : "border-zinc-200 hover:border-zinc-300"}`}><div className="flex items-start justify-between gap-3"><div><div className="flex items-center gap-2"><p className="text-xs font-semibold tracking-wide text-blue-600">OPTION {recommendation.rank}</p>{selected ? <span aria-hidden="true" className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white"><CheckIcon /></span> : null}</div><h2 className="mt-1 font-semibold text-zinc-900">{recommendation.name}</h2><p className="mt-1 text-sm text-zinc-500">{recommendation.dayLabel} · {recommendation.startTime}</p></div><ScoreRing score={recommendation.score} /></div><p className="mt-4 text-sm text-zinc-600">{recommendation.averageTravelMinutes} min average · {recommendation.availabilityLabel}</p><div className="mt-5 flex items-center justify-between"><div className="flex -space-x-2">{voters.map((participant) => <span key={participant.id} className="rounded-full border-2 border-white"><Avatar participant={participant} size="sm" /></span>)}</div><strong className="text-sm text-zinc-900">{voteCount(recommendation.id)} vote{voteCount(recommendation.id) === 1 ? "" : "s"}</strong></div></button>;
-        })}</fieldset>
+        {recommendations.length ? (
+          <fieldset className="mt-7 grid gap-4 lg:grid-cols-3">
+            <legend className="sr-only">Meeting options</legend>
+            {recommendations.map((recommendation) => {
+              const selected = selectedCandidateId === recommendation.id;
+              const candidate = data?.recommendations.find((item) => item.id === recommendation.id);
+              const voters = candidate?.votedBy ?? [];
+              return (
+                <button key={recommendation.id} type="button" aria-pressed={selected} disabled={pending !== ""} onClick={() => void castVote(recommendation.id)} className={`rounded-2xl border bg-white p-5 text-left transition ${selected ? "border-blue-500 ring-2 ring-blue-100" : "border-zinc-200 hover:border-zinc-300"} disabled:cursor-wait`}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div><div className="flex items-center gap-2"><p className="text-xs font-semibold tracking-wide text-blue-600">OPTION {recommendation.rank}</p>{selected ? <span aria-hidden="true" className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white"><CheckIcon /></span> : null}</div><h2 className="mt-1 font-semibold text-zinc-900">{recommendation.name}</h2><p className="mt-1 text-sm text-zinc-500">{recommendation.dayLabel} · {recommendation.dateLabel} · {recommendation.startTime}</p></div>
+                    <ScoreRing score={recommendation.score} />
+                  </div>
+                  <p className="mt-4 text-sm text-zinc-600">{recommendation.averageTravelMinutes} min average · {recommendation.availabilityLabel}</p>
+                  <div className="mt-5 flex items-center justify-between"><span className="text-xs text-zinc-500">{voters.length} group vote{voters.length === 1 ? "" : "s"}</span><strong className="text-sm text-blue-700">{pending === recommendation.id ? "Saving…" : currentVote === recommendation.id ? "Vote recorded" : "Vote for this"}</strong></div>
+                </button>
+              );
+            })}
+          </fieldset>
+        ) : !loading ? <p className="mt-5 rounded-xl bg-white p-5 text-zinc-600">There are no recommendations to vote on yet.</p> : null}
 
-        <section aria-labelledby="votes-heading" className="mt-6 rounded-2xl border border-zinc-200 bg-white p-5 sm:p-6"><h2 id="votes-heading" className="font-semibold text-zinc-900">Current votes</h2><div className="mt-4 grid gap-3 sm:grid-cols-2">{Object.entries(state.votes).map(([participantId, recommendationId]) => {
-          const participant = state.participants.find((item) => item.id === participantId);
-          const recommendation = state.recommendations.find((item) => item.id === recommendationId);
-          if (!participant || !recommendation) return null;
-          return <div key={participantId} className="flex items-center justify-between gap-3 rounded-xl bg-zinc-50 p-3"><div className="flex items-center gap-3"><Avatar participant={participant} size="sm" /><span className="text-sm text-zinc-800">{participant.name}</span></div><span className="text-sm font-medium text-blue-700">{recommendation.name}</span></div>;
-        })}</div></section>
-
-        <div className="mt-8 flex flex-col-reverse gap-3 sm:flex-row sm:justify-between"><Link href="/meetups/recommendations" className="rounded-lg border border-zinc-300 px-5 py-2.5 text-center text-sm font-medium text-zinc-700 hover:bg-white">← Back to results</Link><button type="button" onClick={finalise} className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-700">Finalise winning option →</button></div>
+        {isOrganizer && recommendations.length ? (
+          <div className="mt-8 flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
+            <Link href="/meetups/recommendations" className="rounded-lg border border-zinc-300 px-5 py-2.5 text-center text-sm font-medium text-zinc-700 hover:bg-white">← Back to results</Link>
+            <button type="button" disabled={!finalCandidateId || pending !== "" || data?.meeting.status === "finalized"} onClick={() => void finalizeMeeting()} className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-wait disabled:opacity-60">{pending === "finalize" ? "Finalizing…" : data?.meeting.status === "finalized" ? "Meeting finalized" : `Finalize vote winner: ${recommendations.find((option) => option.id === finalCandidateId)?.name ?? "top-ranked option"} →`}</button>
+          </div>
+        ) : null}
+        {data?.meeting.status === "finalized" ? <Link href="/meetups/confirmed" className="mt-6 block text-center text-blue-700 underline">View confirmed meeting</Link> : null}
       </main>
     </div>
   );

@@ -1,0 +1,165 @@
+"use client";
+
+import Link from "next/link";
+
+import type { MeetingData } from "@/lib/meetings/client";
+import { useMeetupFlow } from "@/app/meetups/_state/MeetupFlowProvider";
+import { useMeetingSnapshot } from "@/app/meetups/_state/useMeetingSnapshot";
+import { SummaryCard } from "./SummaryCard";
+
+const PURPOSE_LABELS: Record<string, string> = {
+  study: "Group Study",
+  work: "Assignment Work",
+  presentation: "Presentation Practice",
+  casual: "Casual Meetup",
+  custom: "Custom Meetup",
+};
+
+const STATUS_LABELS: Record<MeetingData["meeting"]["status"], string> = {
+  collecting_responses: "Collecting responses",
+  recommendations_ready: "Recommendations ready",
+  voting: "Voting",
+  finalized: "Confirmed",
+  cancelled: "Cancelled",
+};
+
+function formatDateRange(start: string, end: string): string {
+  const formatter = new Intl.DateTimeFormat("en-AU", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Australia/Sydney",
+  });
+  const firstDate = formatter.format(new Date(start));
+  const lastDate = formatter.format(new Date(end));
+  return firstDate === lastDate ? firstDate : `${firstDate} – ${lastDate}`;
+}
+
+export function DashboardMeetings() {
+  const { session, sessionReady } = useMeetupFlow();
+  const { data, loading, error, refresh } = useMeetingSnapshot();
+
+  const activeMeetups =
+    data &&
+    data.meeting.status !== "finalized" &&
+    data.meeting.status !== "cancelled"
+      ? 1
+      : 0;
+  const awaitingResponses = data?.responses.waiting ?? 0;
+  const confirmedMeetups = data?.meeting.status === "finalized" ? 1 : 0;
+  const meeting = data?.meeting;
+  const purpose = meeting
+    ? meeting.purpose === "custom"
+      ? meeting.customPurpose || PURPOSE_LABELS.custom
+      : PURPOSE_LABELS[meeting.purpose] ?? meeting.purpose
+    : "";
+  const responded = data?.responses.responded ?? 0;
+  const participantCount = data?.responses.total ?? 0;
+
+  return (
+    <>
+      <section aria-labelledby="summary-heading" className="mt-12">
+        <h2 id="summary-heading" className="sr-only">
+          Meetup summary
+        </h2>
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+          <SummaryCard value={activeMeetups} label="Active meetups" supportingText="Current meeting" />
+          <SummaryCard value={awaitingResponses} label="Awaiting responses" supportingText="Across your meeting" />
+          <SummaryCard value={confirmedMeetups} label="Meetups confirmed" supportingText="All time in this tab" />
+        </div>
+      </section>
+
+      <section aria-labelledby="upcoming-heading" className="mt-12">
+        <div className="mb-5 flex items-baseline justify-between gap-4">
+          <h2 id="upcoming-heading" className="text-lg font-semibold">
+            Upcoming meetups
+          </h2>
+          <p className="text-sm font-medium text-subtle">
+            {activeMeetups} active
+          </p>
+        </div>
+
+        {error ? (
+          <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">
+            {error}
+          </p>
+        ) : null}
+
+        {!sessionReady || (loading && !data) ? (
+          <p role="status" className="rounded-2xl border border-app-border bg-surface p-6 text-sm text-muted">
+            Loading your meeting…
+          </p>
+        ) : session && !data ? (
+          <div className="rounded-2xl border border-app-border bg-surface p-6">
+            <p className="text-sm text-muted">The current meeting could not be loaded.</p>
+            <button
+              type="button"
+              onClick={() => void refresh()}
+              className="mt-3 text-sm font-semibold text-primary underline"
+            >
+              Try again
+            </button>
+          </div>
+        ) : meeting && session ? (
+          <Link
+            href={session.organizerInvite.inviteUrl}
+            className="block rounded-2xl border border-app-border bg-surface p-6 transition-colors hover:border-primary-border hover:bg-white focus-visible:outline-3 focus-visible:outline-primary/25"
+          >
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+              <div>
+                <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
+                  {purpose}
+                </span>
+                <h3 className="mt-4 text-xl font-semibold tracking-[-0.02em]">
+                  {meeting.title}
+                </h3>
+                <p className="mt-1 text-base font-medium text-muted">
+                  {formatDateRange(meeting.availabilityStartsAt, meeting.availabilityEndsAt)}
+                </p>
+              </div>
+              <span className="w-fit rounded-full bg-zinc-100 px-3 py-1 text-xs font-semibold text-zinc-700">
+                {STATUS_LABELS[meeting.status]}
+              </span>
+            </div>
+            <div className="mt-7 flex items-end justify-between gap-4">
+              <div className="flex -space-x-2" aria-label={`${participantCount} participants`}>
+                {data.participants.slice(0, 5).map((participant, index) => (
+                  <span
+                    key={participant.id}
+                    title={participant.name}
+                    className={`grid size-9 place-items-center rounded-full border-2 border-white text-xs font-semibold text-blue-800 ${
+                      ["bg-blue-100", "bg-indigo-100", "bg-rose-100", "bg-emerald-100", "bg-amber-100"][index]
+                    }`}
+                  >
+                    {participant.name.slice(0, 1).toUpperCase()}
+                  </span>
+                ))}
+              </div>
+              <p className="text-right">
+                <span className="block text-base font-semibold tabular-nums text-[#33415b]">
+                  {responded}/{participantCount}
+                </span>
+                <span className="block text-sm font-medium text-subtle">
+                  responded · open meeting →
+                </span>
+              </p>
+            </div>
+            <progress
+              className="response-progress mt-5"
+              value={responded}
+              max={participantCount}
+              aria-label={`${responded} of ${participantCount} participants responded to ${meeting.title}`}
+            />
+          </Link>
+        ) : (
+          <div className="rounded-2xl border border-app-border bg-surface p-6">
+            <h3 className="font-semibold">No meeting in this tab yet</h3>
+            <p className="mt-1 text-sm text-muted">
+              Create a meetup to see its schedule, responses, and status here.
+            </p>
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
