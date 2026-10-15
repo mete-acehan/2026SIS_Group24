@@ -1,12 +1,22 @@
 "use client";
-
+ 
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
-
+ 
 import type { MeetingData } from "@/lib/meetings/client";
+import {
+  createMockWithdrawalUpdate,
+  type MockWithdrawalUpdate,
+} from "@/lib/meetings/mock-withdrawal-update";
 import { useMeetupFlow } from "@/app/meetups/_state/MeetupFlowProvider";
 import { useMeetingSnapshot } from "@/app/meetups/_state/useMeetingSnapshot";
 import { SummaryCard } from "./SummaryCard";
+ 
+const WithdrawalUpdateMap = dynamic(
+  () => import("./WithdrawalUpdateMap").then((module) => module.WithdrawalUpdateMap),
+  { ssr: false },
+);
 
 const PURPOSE_LABELS: Record<string, string> = {
   study: "Group Study",
@@ -15,7 +25,7 @@ const PURPOSE_LABELS: Record<string, string> = {
   casual: "Casual Meetup",
   custom: "Custom Meetup",
 };
-
+ 
 const STATUS_LABELS: Record<MeetingData["meeting"]["status"], string> = {
   collecting_responses: "Collecting responses",
   recommendations_ready: "Recommendations ready",
@@ -23,7 +33,7 @@ const STATUS_LABELS: Record<MeetingData["meeting"]["status"], string> = {
   finalized: "Confirmed",
   cancelled: "Cancelled",
 };
-
+ 
 function formatDateRange(start: string, end: string): string {
   const formatter = new Intl.DateTimeFormat("en-AU", {
     day: "numeric",
@@ -35,7 +45,7 @@ function formatDateRange(start: string, end: string): string {
   const lastDate = formatter.format(new Date(end));
   return firstDate === lastDate ? firstDate : `${firstDate} – ${lastDate}`;
 }
-
+ 
 export function DashboardMeetings() {
   const { session, sessionReady } = useMeetupFlow();
   const { data, loading, error, refresh } = useMeetingSnapshot();
@@ -43,20 +53,22 @@ export function DashboardMeetings() {
   const [withdrawalPending, setWithdrawalPending] = useState(false);
   const [withdrawalError, setWithdrawalError] = useState("");
   const [locallyWithdrawnMeetingId, setLocallyWithdrawnMeetingId] = useState<string | null>(null);
+  const [mockWithdrawalUpdate, setMockWithdrawalUpdate] =
+    useState<MockWithdrawalUpdate | null>(null);
   const withdrawalDialogRef = useRef<HTMLDialogElement>(null);
   const withdrawalButtonRef = useRef<HTMLButtonElement>(null);
-
+ 
   useEffect(() => {
     const dialog = withdrawalDialogRef.current;
     if (!dialog) return;
-
+ 
     if (withdrawalDialogOpen && !dialog.open) {
       dialog.showModal();
     } else if (!withdrawalDialogOpen && dialog.open) {
       dialog.close();
     }
   }, [withdrawalDialogOpen]);
-
+ 
   const activeMeetups =
     data &&
     data.meeting.status !== "finalized" &&
@@ -75,19 +87,31 @@ export function DashboardMeetings() {
   const participantCount = data?.responses.total ?? 0;
   const canWithdrawMeeting =
     meeting?.status === "finalized" && meeting.finalCandidateId !== null;
-
+  const withdrawalUpdate =
+    mockWithdrawalUpdate?.meetingId === meeting?.id ? mockWithdrawalUpdate : null;
+ 
   async function submitMeetingWithdrawal(): Promise<void> {
     // TODO: Connect to backend meeting-withdrawal endpoint.
     return;
   }
-
+ 
   async function confirmMeetingWithdrawal() {
-    if (!meeting) return;
-
+    if (!meeting || !data) return;
+ 
     setWithdrawalPending(true);
     setWithdrawalError("");
     try {
       await submitMeetingWithdrawal();
+      const withdrawingParticipant = data.participants.find(
+        (participant) => participant.organizer,
+      );
+      if (!withdrawingParticipant) {
+        throw new Error("The meeting organizer could not be found.");
+      }
+      // TODO: Replace mock withdrawal state with backend meeting updates.
+      setMockWithdrawalUpdate(
+        createMockWithdrawalUpdate(data, withdrawingParticipant.id),
+      );
       setLocallyWithdrawnMeetingId(meeting.id);
       setWithdrawalDialogOpen(false);
     } catch (withdrawalFailure) {
@@ -100,7 +124,7 @@ export function DashboardMeetings() {
       setWithdrawalPending(false);
     }
   }
-
+ 
   return (
     <>
       <section aria-labelledby="summary-heading" className="mt-12">
@@ -113,7 +137,7 @@ export function DashboardMeetings() {
           <SummaryCard value={confirmedMeetups} label="Meetups confirmed" supportingText="All time in this tab" />
         </div>
       </section>
-
+ 
       <section aria-labelledby="upcoming-heading" className="mt-12">
         <div className="mb-5 flex items-baseline justify-between gap-4">
           <h2 id="upcoming-heading" tabIndex={-1} className="text-lg font-semibold">
@@ -123,13 +147,68 @@ export function DashboardMeetings() {
             {activeMeetups} active
           </p>
         </div>
-
+ 
         {error ? (
           <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">
             {error}
           </p>
         ) : null}
-
+ 
+        {withdrawalUpdate ? (
+          <section
+            aria-label="Mock update for remaining members"
+            className="mb-5 rounded-2xl border border-app-border bg-surface p-5"
+          >
+            {withdrawalUpdate.cancelled ? (
+              <>
+                <p role="status" className="font-semibold text-zinc-900">
+                  Only you are left. This meetup has been cancelled.
+                </p>
+                <div
+                  aria-label="Map showing the one remaining member; no midpoint or venue recommendations were generated"
+                  className="relative mt-4 min-h-64 overflow-hidden rounded-xl border border-app-border bg-app-background"
+                >
+                  <WithdrawalUpdateMap update={withdrawalUpdate} />
+                </div>
+                <p className="mt-3 text-sm text-muted">
+                  No midpoint or venue recommendations were generated.
+                </p>
+              </>
+            ) : (
+              <>
+                <p role="status" className="rounded-xl bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">
+                  {withdrawalUpdate.withdrawnMemberName} can’t make it anymore. The meeting point and venues have been updated.
+                </p>
+                <h3 className="mt-5 font-semibold">Mock meeting updates</h3>
+                <p className="mt-1 text-sm text-muted">
+                  Recalculated midpoint and venue recommendations for{" "}
+                  {withdrawalUpdate.remainingMembers.length} remaining members.
+                </p>
+                <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(15rem,1fr)]">
+                  <div
+                    aria-label="Map showing remaining members, mocked midpoint, and mocked venue recommendations"
+                    className="relative min-h-72 overflow-hidden rounded-xl border border-app-border bg-app-background"
+                  >
+                    <WithdrawalUpdateMap update={withdrawalUpdate} />
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold">Updated venue recommendations</p>
+                    <ul className="mt-2 space-y-2 text-sm text-muted">
+                      {withdrawalUpdate.venueRecommendations.map((venue) => (
+                        <li key={venue.id}>{venue.name}</li>
+                      ))}
+                    </ul>
+                    <p className="mt-4 text-sm text-muted">
+                      Mock midpoint: {withdrawalUpdate.midpoint?.latitude.toFixed(4)},{" "}
+                      {withdrawalUpdate.midpoint?.longitude.toFixed(4)}
+                    </p>
+                  </div>
+                </div>
+              </>
+            )}
+          </section>
+        ) : null}
+ 
         {!sessionReady || (loading && !data) ? (
           <p role="status" className="rounded-2xl border border-app-border bg-surface p-6 text-sm text-muted">
             Loading your meeting…
@@ -219,7 +298,7 @@ export function DashboardMeetings() {
             </p>
           </div>
         )}
-
+ 
         {canWithdrawMeeting ? (
           <dialog
             ref={withdrawalDialogRef}
@@ -273,3 +352,4 @@ export function DashboardMeetings() {
     </>
   );
 }
+ 
