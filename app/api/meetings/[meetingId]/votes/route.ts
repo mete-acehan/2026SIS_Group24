@@ -15,7 +15,7 @@ export async function POST(
   try {
     const { meetingId } = await params;
     const capability = await authorizeMeeting(request, meetingId);
-    if (capability.kind !== "participant") {
+    if (!capability.participantId) {
       throw new ApiError("Use a participant invite token to vote.", 403);
     }
     const body = await readJson(request);

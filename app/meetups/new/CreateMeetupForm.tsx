@@ -2,13 +2,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-import type { MeetingSession } from "@/lib/meetings/client";
+import { AppHeader } from "@/components/dashboard/AppHeader";
 import { sydneyDateTimeLocalToIso } from "@/lib/meetings/availability-client";
 import type { MeetupPurpose } from "@/types/prototype";
-
-import { useMeetupFlow } from "../_state/MeetupFlowProvider";
 
 const PURPOSES = [
   { id: "study", label: "Group Study", icon: "📚" },
@@ -48,10 +46,11 @@ export function CreateMeetupForm({
   initialLatestEnd,
 }: CreateMeetupFormProps) {
   const router = useRouter();
-  const { dispatch, setSession } = useMeetupFlow();
   const [name, setName] = useState("");
-  const [organizerName, setOrganizerName] = useState("");
-  const [invitees, setInvitees] = useState("");
+  const [username, setUsername] = useState("Account");
+  const [friends, setFriends] = useState<{ userId: string; username: string }[]>([]);
+  const [inviteeUserIds, setInviteeUserIds] = useState<string[]>([]);
+  const [friendsLoading, setFriendsLoading] = useState(true);
   const [purpose, setPurpose] = useState<MeetupPurpose>("work");
   const [customPurpose, setCustomPurpose] = useState("");
   const [earliestStart, setEarliestStart] = useState(initialEarliestStart);
@@ -60,16 +59,56 @@ export function CreateMeetupForm({
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
 
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/account/profile", { cache: "no-store" })
+      .then(async (response) => {
+        const payload: unknown = await response.json();
+        if (!response.ok || !isRecord(payload) || !isRecord(payload.profile) || typeof payload.profile.username !== "string") {
+          throw new Error(
+            isRecord(payload) && typeof payload.error === "string"
+              ? payload.error
+              : "Your account profile could not be loaded.",
+          );
+        }
+        if (active) setUsername(payload.profile.username);
+      })
+      .catch((loadError: unknown) => {
+        if (active) setError(loadError instanceof Error ? loadError.message : "Your account profile could not be loaded.");
+      });
+    void fetch("/api/friends", { cache: "no-store" })
+      .then(async (response) => {
+        const payload: unknown = await response.json();
+        if (!response.ok || !isRecord(payload) || !Array.isArray(payload.friends)) {
+          throw new Error(
+            isRecord(payload) && typeof payload.error === "string"
+              ? payload.error
+              : "Your friends could not be loaded.",
+          );
+        }
+        const loadedFriends = payload.friends.flatMap((friend) =>
+          isRecord(friend) && typeof friend.userId === "string" && typeof friend.username === "string"
+            ? [{ userId: friend.userId, username: friend.username }]
+            : [],
+        );
+        if (active) setFriends(loadedFriends);
+      })
+      .catch((loadError: unknown) => {
+        if (active) setError(loadError instanceof Error ? loadError.message : "Your friends could not be loaded.");
+      })
+      .finally(() => {
+        if (active) setFriendsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     const trimmedName = name.trim();
     if (!trimmedName) {
       setError("Enter a name for your meetup.");
-      return;
-    }
-    const trimmedOrganizerName = organizerName.trim();
-    if (!trimmedOrganizerName) {
-      setError("Enter your name so the group can identify your response.");
       return;
     }
     const trimmedCustomPurpose = customPurpose.trim();
@@ -100,19 +139,7 @@ export function CreateMeetupForm({
       return;
     }
 
-    const draft = {
-      name: trimmedName,
-      purpose,
-      customPurpose: purpose === "custom" ? trimmedCustomPurpose : undefined,
-      earliestStart,
-      latestEnd,
-      durationMinutes: DURATION_MINUTES[duration],
-    };
-    const inviteeNames = invitees
-      .split(/[\n,]/)
-      .map((invitee) => invitee.trim())
-      .filter(Boolean);
-    if (inviteeNames.length > 29) {
+    if (inviteeUserIds.length > 29) {
       setError("A meeting can include up to 29 invitees plus you.");
       return;
     }
@@ -124,19 +151,18 @@ export function CreateMeetupForm({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          title: draft.name,
-          purpose: draft.purpose,
-          customPurpose: draft.customPurpose,
+          title: trimmedName,
+          purpose,
+          customPurpose: purpose === "custom" ? trimmedCustomPurpose : undefined,
           startsAt: availabilityStartsAt,
-          endsAt: new Date(Date.parse(availabilityStartsAt) + draft.durationMinutes * 60_000).toISOString(),
+          endsAt: new Date(Date.parse(availabilityStartsAt) + DURATION_MINUTES[duration] * 60_000).toISOString(),
           availabilityStartsAt,
           availabilityEndsAt,
-          durationMinutes: draft.durationMinutes,
+          durationMinutes: DURATION_MINUTES[duration],
           transportMode: "public_transport",
           maxTravelMinutes: 30,
           preferences: {},
-          organizerName: trimmedOrganizerName,
-          invitees: inviteeNames,
+          inviteeUserIds,
         }),
       });
       const payload: unknown = await response.json();
@@ -144,9 +170,7 @@ export function CreateMeetupForm({
         !response.ok ||
         !isRecord(payload) ||
         !isRecord(payload.meeting) ||
-        typeof payload.meeting.id !== "string" ||
-        typeof payload.organizerToken !== "string" ||
-        !Array.isArray(payload.participants)
+        typeof payload.meeting.id !== "string"
       ) {
         throw new Error(
           isRecord(payload) && typeof payload.error === "string"
@@ -155,40 +179,8 @@ export function CreateMeetupForm({
         );
       }
 
-      const createdParticipants = payload.participants.filter(isCreatedParticipant);
-      const converted = createdParticipants.map((participant) => ({
-        id: participant.id,
-        name: participant.displayName,
-        organizer: participant.organizer,
-        inviteToken: participant.inviteToken,
-        inviteUrl: participant.inviteUrl,
-      }));
-      const organizerInvite = converted.find((participant) => participant.organizer);
-      if (!organizerInvite || converted.length !== inviteeNames.length + 1) {
-        throw new Error("The meeting was created, but its invitation details were incomplete.");
-      }
-
-      const session: MeetingSession = {
-        meetingId: payload.meeting.id,
-        organizerToken: payload.organizerToken,
-        organizerInvite,
-        invites: converted.filter((participant) => !participant.organizer),
-        draft,
-        selectedAvailability: [],
-        locationQuery: "",
-        coordinates: null,
-        transportMode: "public_transport",
-        preferences: {
-          wheelchairAccessible: false,
-          openLate: false,
-          budgetFriendly: false,
-          maxTravelMinutes: 30,
-        },
-        selectedCandidateId: "",
-      };
-      setSession(session);
-      dispatch({ type: "save-draft", draft });
-      router.push("/meetups/invite");
+      router.push(`/meetings/${encodeURIComponent(payload.meeting.id)}`);
+      router.refresh();
     } catch (createError) {
       setError(createError instanceof Error ? createError.message : "The meeting could not be created.");
     } finally {
@@ -198,29 +190,11 @@ export function CreateMeetupForm({
 
   return (
     <div className="flex min-h-screen flex-col bg-zinc-50">
-      <header className="flex items-center justify-between border-b border-zinc-200 bg-white px-8 py-4">
-        <div className="flex items-center gap-2">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 text-white">
-            <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4">
-              <circle cx="6" cy="6" r="2" />
-              <circle cx="18" cy="6" r="2" />
-              <circle cx="6" cy="18" r="2" />
-              <circle cx="18" cy="18" r="2" />
-            </svg>
-          </span>
-          <span className="text-lg font-semibold tracking-wide text-zinc-900">
-            CONVENE
-          </span>
-        </div>
-        <div className="flex items-center gap-6">
-          <Link href="/" className="text-sm text-zinc-500 hover:text-zinc-700">
-            ← Back
-          </Link>
-          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-100 text-sm font-medium text-blue-700">
-            AC
-          </span>
-        </div>
-      </header>
+      <AppHeader currentUser={{
+        firstName: username,
+        fullName: username,
+        initials: username.slice(0, 2).toUpperCase(),
+      }} />
 
       <main className="mx-auto w-full max-w-2xl flex-1 px-8 py-12">
         <h1 className="text-3xl font-semibold text-zinc-900">Create a meetup</h1>
@@ -233,19 +207,6 @@ export function CreateMeetupForm({
           onSubmit={handleSubmit}
           className="mt-8 rounded-2xl border border-zinc-200 bg-white p-8"
         >
-          <label htmlFor="organizer-name" className="block text-sm font-medium text-zinc-900">
-            Your name
-          </label>
-          <input
-            id="organizer-name"
-            type="text"
-            value={organizerName}
-            onChange={(event) => setOrganizerName(event.target.value)}
-            maxLength={80}
-            required
-            className="mt-2 w-full rounded-lg border border-zinc-300 px-4 py-2.5 text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-          />
-
           <label htmlFor="meetup-name" className="block text-sm font-medium text-zinc-900">
             Meetup name
           </label>
@@ -310,17 +271,34 @@ export function CreateMeetupForm({
           </fieldset>
 
           <div className="mt-8">
-            <label htmlFor="invitee-names" className="block text-sm font-medium text-zinc-900">
-              Invitees <span className="font-normal text-zinc-500">(optional; one name per line)</span>
-            </label>
-            <textarea
-              id="invitee-names"
-              value={invitees}
-              onChange={(event) => setInvitees(event.target.value)}
-              rows={3}
-              placeholder={"Maya Patel\nJordan Smith"}
-              className="mt-2 w-full rounded-lg border border-zinc-300 px-4 py-2.5 text-zinc-900 placeholder:text-zinc-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-            />
+            <p className="block text-sm font-medium text-zinc-900">Invite friends <span className="font-normal text-zinc-500">(optional)</span></p>
+            <p className="mt-1 text-sm text-zinc-500">Selected friends will see an invitation on their dashboard.</p>
+            <details className="group mt-2 rounded-lg border border-zinc-200">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between px-3 text-sm font-medium text-zinc-800">
+                <span>{inviteeUserIds.length ? `${inviteeUserIds.length} friend${inviteeUserIds.length === 1 ? "" : "s"} selected` : "Choose friends"}</span>
+                <span aria-hidden="true" className="text-zinc-500 group-open:rotate-180">⌄</span>
+              </summary>
+              <div className="max-h-56 overflow-y-auto border-t border-zinc-200 p-2">
+                {friendsLoading ? <p role="status" className="p-2 text-sm text-zinc-500">Loading friends…</p> : null}
+                {!friendsLoading && friends.length === 0 ? (
+                  <p className="p-2 text-sm text-zinc-500"><Link href="/friends" className="text-blue-700 underline">Add friends</Link> before creating a group invitation.</p>
+                ) : null}
+                {friends.map((friend) => (
+                  <label key={friend.userId} className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-2 text-sm hover:bg-zinc-50">
+                    <input
+                      type="checkbox"
+                      checked={inviteeUserIds.includes(friend.userId)}
+                      onChange={(event) => setInviteeUserIds((current) =>
+                        event.target.checked
+                          ? [...current, friend.userId]
+                          : current.filter((id) => id !== friend.userId),
+                      )}
+                    />
+                    @{friend.username}
+                  </label>
+                ))}
+              </div>
+            </details>
           </div>
 
           <fieldset className="mt-8">
@@ -404,7 +382,7 @@ export function CreateMeetupForm({
               disabled={pending}
               className="flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-wait disabled:opacity-60"
             >
-              {pending ? "Creating meeting…" : "Create & Invite Group →"}
+              {pending ? "Creating meeting…" : "Create meeting →"}
             </button>
           </div>
         </form>
@@ -415,23 +393,4 @@ export function CreateMeetupForm({
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isCreatedParticipant(
-  value: unknown,
-): value is {
-  id: string;
-  displayName: string;
-  organizer: boolean;
-  inviteToken: string;
-  inviteUrl: string;
-} {
-  return (
-    isRecord(value) &&
-    typeof value.id === "string" &&
-    typeof value.displayName === "string" &&
-    typeof value.organizer === "boolean" &&
-    typeof value.inviteToken === "string" &&
-    typeof value.inviteUrl === "string"
-  );
 }

@@ -24,6 +24,7 @@ export type ParticipantRow = {
   approximate_longitude: number | null;
   exact_latitude: number | null;
   exact_longitude: number | null;
+  user_id: string | null;
   transport_mode: string | null;
   preferences: Json;
   responded_at: string | null;
@@ -48,11 +49,28 @@ export type Database = {
         preferences: Json;
         status: string;
         organizer_token_hash: string;
+        owner_user_id: string | null;
         final_candidate_id: string | null;
         created_at: string;
         updated_at: string;
       }>;
       meeting_participants: Table<ParticipantRow>;
+      account_profiles: Table<{
+        user_id: string;
+        username: string;
+        starting_latitude: number;
+        starting_longitude: number;
+        created_at: string;
+        updated_at: string;
+      }>;
+      friendships: Table<{
+        user_low: string;
+        user_high: string;
+        requested_by: string;
+        status: "pending" | "accepted";
+        created_at: string;
+        updated_at: string;
+      }>;
       meeting_candidates: Table<{
         id: string;
         meeting_id: string;

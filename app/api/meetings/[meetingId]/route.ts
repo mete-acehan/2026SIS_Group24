@@ -96,7 +96,6 @@ export async function GET(
               longitude: participant.approximate_longitude,
             },
       exactLocation:
-        capability.kind === "participant" &&
         capability.participantId === participant.id &&
         participant.exact_latitude !== null &&
         participant.exact_longitude !== null
@@ -139,7 +138,8 @@ export async function GET(
           .length,
       },
       currentParticipantId:
-        capability.kind === "participant" ? capability.participantId : null,
+        capability.participantId ?? null,
+      isOrganizer: capability.kind === "organizer",
       participants,
       recommendations: candidates.map((candidate) => {
         if (!isRecord(candidate.venue) || !isRecord(candidate.venue.location)) {

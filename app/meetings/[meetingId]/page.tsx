@@ -22,7 +22,7 @@ type ScreenState = "loading" | "ready" | "error";
 
 async function fetchMeetingData(meetingId: string, token: string): Promise<MeetingData> {
   const response = await fetch(`/api/meetings/${meetingId}`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
     cache: "no-store",
   });
   const payload = await response.json();
@@ -47,6 +47,8 @@ export default function MeetingPage({
   const [mapMode, setMapMode] = useState<MapMode>("venue");
   const [isEditingResponse, setIsEditingResponse] = useState(false);
   const [votePending, setVotePending] = useState("");
+  const [actionPending, setActionPending] = useState("");
+  const [maxTravelMinutes, setMaxTravelMinutes] = useState(30);
   const [notice, setNotice] = useState("");
 
   const token = useSyncExternalStore(
@@ -87,10 +89,11 @@ export default function MeetingPage({
   }, [meetingId, token]);
 
   const loadMeeting = useCallback(async () => {
-    if (!meetingId || !token) return;
+    if (!meetingId) return;
     try {
       const payload = await fetchMeetingData(meetingId, token);
       setData(payload);
+      setMaxTravelMinutes(payload.meeting.maxTravelMinutes ?? 30);
       setError("");
       setSelectedRecommendation((current) =>
         payload.recommendations.some(
@@ -107,12 +110,12 @@ export default function MeetingPage({
   }, [meetingId, token]);
 
   useEffect(() => {
-    if (!token) return;
     let active = true;
     void fetchMeetingData(meetingId, token)
       .then((payload) => {
         if (!active) return;
         setData(payload);
+        setMaxTravelMinutes(payload.meeting.maxTravelMinutes ?? 30);
         setSelectedRecommendation((current) =>
           payload.recommendations.some(
             (recommendation) => recommendation.id === current,
@@ -144,7 +147,7 @@ export default function MeetingPage({
       const response = await fetch(`/api/meetings/${meetingId}/votes`, {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${token}`,
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
           "Content-Type": "application/json",
         },
         body: JSON.stringify({ candidateId: recommendationId }),
@@ -159,6 +162,74 @@ export default function MeetingPage({
       setError(voteError instanceof Error ? voteError.message : "Vote could not be saved.");
     } finally {
       setVotePending("");
+    }
+  }
+
+  async function saveSettings() {
+    setActionPending("settings");
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch(`/api/meetings/${meetingId}/settings`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          maxTravelMinutes,
+          preferences: data?.meeting.preferences ?? {},
+        }),
+      });
+      const payload = await response.json();
+      if (!response.ok) {
+        throw new Error(typeof payload.error === "string" ? payload.error : "Meeting settings could not be saved.");
+      }
+      setNotice("Meeting settings saved.");
+      await loadMeeting();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "Meeting settings could not be saved.");
+    } finally {
+      setActionPending("");
+    }
+  }
+
+  async function generateRecommendations() {
+    setActionPending("recommendations");
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch(`/api/meetings/${meetingId}/recommendations`, { method: "POST" });
+      const payload = await response.json();
+      if (!response.ok) {
+        throw new Error(typeof payload.error === "string" ? payload.error : "Recommendations could not be generated.");
+      }
+      setNotice("Recommendations have been updated.");
+      await loadMeeting();
+    } catch (recommendationError) {
+      setError(recommendationError instanceof Error ? recommendationError.message : "Recommendations could not be generated.");
+    } finally {
+      setActionPending("");
+    }
+  }
+
+  async function finalizeMeeting(candidateId: string) {
+    setActionPending(candidateId);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch(`/api/meetings/${meetingId}/finalize`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ candidateId }),
+      });
+      const payload = await response.json();
+      if (!response.ok) {
+        throw new Error(typeof payload.error === "string" ? payload.error : "The meeting could not be finalized.");
+      }
+      setNotice("The meeting has been finalized.");
+      await loadMeeting();
+    } catch (finalizeError) {
+      setError(finalizeError instanceof Error ? finalizeError.message : "The meeting could not be finalized.");
+    } finally {
+      setActionPending("");
     }
   }
 
@@ -182,19 +253,19 @@ export default function MeetingPage({
     <div className="min-h-screen bg-zinc-50">
       <MeetupHeader backHref="/" />
       <main className="mx-auto w-full max-w-6xl px-5 py-8 sm:px-8 sm:py-10">
-        {token && screenState === "loading" && (
+        {screenState === "loading" && (
           <p role="status" className="rounded-xl border border-zinc-200 bg-white p-6 text-sm text-zinc-600">
             Loading your meeting…
           </p>
         )}
 
-        {(!token || screenState === "error") && (
+        {screenState === "error" && (
           <section className="rounded-2xl border border-zinc-200 bg-white p-6">
             <h1 className="text-xl font-semibold text-zinc-900">We couldn&apos;t open this meeting</h1>
             <p role="alert" className="mt-2 text-sm text-rose-700">
-              {error || "Open this page using the personal invitation link for this meeting."}
+              {error || "Sign in with the account that was invited to this meeting, or open your personal invitation link."}
             </p>
-            {token && (
+            {screenState === "error" && (
               <button
                 type="button"
                 onClick={() => void loadMeeting()}
@@ -226,6 +297,45 @@ export default function MeetingPage({
               </div>
             </div>
 
+            {data.isOrganizer && data.meeting.status === "collecting_responses" ? (
+              <section className="mt-6 rounded-2xl border border-zinc-200 bg-white p-5 sm:p-6">
+                <h2 className="font-semibold text-zinc-900">Host controls</h2>
+                <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+                  <label className="block flex-1 text-sm font-medium text-zinc-800">
+                    Maximum travel time: <strong className="text-blue-700">{maxTravelMinutes} minutes</strong>
+                    <input
+                      type="range"
+                      min="10"
+                      max="90"
+                      step="5"
+                      value={maxTravelMinutes}
+                      onChange={(event) => setMaxTravelMinutes(Number(event.target.value))}
+                      className="mt-3 w-full accent-blue-600"
+                      aria-label="Maximum travel time in minutes"
+                    />
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void saveSettings()}
+                      disabled={actionPending !== ""}
+                      className="min-h-11 rounded-lg border border-zinc-300 px-4 text-sm font-medium disabled:opacity-60"
+                    >
+                      {actionPending === "settings" ? "Saving…" : "Save limit"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void generateRecommendations()}
+                      disabled={actionPending !== "" || data.responses.responded < 2}
+                      className="min-h-11 rounded-lg bg-blue-600 px-4 text-sm font-medium text-white disabled:opacity-60"
+                    >
+                      {actionPending === "recommendations" ? "Finding venues…" : `Find fair venues (${data.responses.responded}/2 responses)`}
+                    </button>
+                  </div>
+                </div>
+              </section>
+            ) : null}
+
             {currentParticipant && (
               <section className="mt-6 rounded-2xl border border-zinc-200 bg-white p-5 sm:p-6">
                 <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
@@ -252,7 +362,7 @@ export default function MeetingPage({
               </section>
             )}
 
-            {token && currentParticipant && data.meeting.status !== "finalized" &&
+            {currentParticipant && data.meeting.status !== "finalized" &&
               (!currentParticipant.approximateLocation || isEditingResponse) && (
               <MeetingResponseForm
                 meetingId={meetingId}
@@ -317,6 +427,7 @@ export default function MeetingPage({
                       selected={isSelected}
                       onSelect={() => setSelectedRecommendation(recommendation.id)}
                       actions={
+                        <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
                           disabled={
@@ -342,6 +453,20 @@ export default function MeetingPage({
                                 ? "Vote for this spot"
                                 : "Share your location to vote"}
                         </button>
+                        {data.isOrganizer && data.meeting.status !== "finalized" ? (
+                                <button
+                                  type="button"
+                                  disabled={actionPending !== ""}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    void finalizeMeeting(recommendation.id);
+                                  }}
+                                  className="min-h-11 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+                                >
+                                  {actionPending === recommendation.id ? "Finalizing…" : "Finalize this spot"}
+                                </button>
+                        ) : null}
+                        </div>
                       }
                     />
                   );

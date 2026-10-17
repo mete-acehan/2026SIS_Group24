@@ -163,10 +163,8 @@ export default function MeetingDirectionsPage({
     useCallback(() => readParticipantToken(meetingId), [meetingId]),
     () => "",
   );
-  const loading = token ? requestLoading : false;
-  const error = token
-    ? requestError
-    : "Open this page from your personal meeting invitation to verify your directions.";
+  const loading = requestLoading;
+  const error = requestError;
 
   useEffect(() => {
     const fragmentToken = new URLSearchParams(window.location.hash.slice(1)).get("invite");
@@ -184,11 +182,10 @@ export default function MeetingDirectionsPage({
   }, [meetingId, token]);
 
   useEffect(() => {
-    if (!token) return;
     let active = true;
     void fetch(`/api/meetings/${encodeURIComponent(meetingId)}/directions`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
       cache: "no-store",
     })
       .then(async (response) => {
@@ -283,7 +280,7 @@ export default function MeetingDirectionsPage({
   }
 
   async function saveStartingPoint() {
-    if (!token || !selectedLocation) return;
+    if (!selectedLocation) return;
     setLocationBusy(true);
     setLocationError("");
     try {
@@ -292,7 +289,7 @@ export default function MeetingDirectionsPage({
         {
           method: "POST",
           headers: {
-            Authorization: `Bearer ${token}`,
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
             "Content-Type": "application/json",
           },
           body: JSON.stringify({ coordinates: selectedLocation.coordinates }),
@@ -335,19 +332,17 @@ export default function MeetingDirectionsPage({
         {error ? (
           <section className="mt-6 rounded-xl border border-rose-200 bg-white p-5">
             <p role="alert" className="text-sm text-rose-700">{error}</p>
-            {token ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setRequestError("");
-                  setRequestLoading(true);
-                  setRetry((attempt) => attempt + 1);
-                }}
-                className="mt-4 min-h-10 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white"
-              >
-                Try again
-              </button>
-            ) : null}
+            <button
+              type="button"
+              onClick={() => {
+                setRequestError("");
+                setRequestLoading(true);
+                setRetry((attempt) => attempt + 1);
+              }}
+              className="mt-4 min-h-10 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white"
+            >
+              Try again
+            </button>
             {needsLocation ? (
               <section className="mt-6 rounded-2xl border border-zinc-200 bg-white p-5 sm:p-6">
                 <h2 className="font-semibold text-zinc-900">Set your private starting point</h2>

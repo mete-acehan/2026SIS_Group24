@@ -4,10 +4,11 @@ import {
   getAdminClient,
   getBearerToken,
 } from "./shared";
+import { requireAuthenticatedUser } from "@/lib/supabase/server";
 
 export type MeetingCapability =
-  | { kind: "organizer" }
-  | { kind: "participant"; participantId: string };
+  | { kind: "organizer"; userId?: string; participantId?: string }
+  | { kind: "participant"; participantId: string; userId?: string };
 
 export function createCapabilityToken(): string {
   return randomBytes(32).toString("base64url");
@@ -28,9 +29,49 @@ export async function authorizeMeeting(
   meetingId: string,
 ): Promise<MeetingCapability> {
   const token = getBearerToken(request);
-  if (!token) throw new ApiError("A meeting access token is required.", 401);
-
   const admin = getAdminClient();
+  if (!token) {
+    const { user } = await requireAuthenticatedUser();
+    const [meetingResult, participantResult] = await Promise.all([
+      admin
+        .from("meetings")
+        .select("owner_user_id")
+        .eq("id", meetingId)
+        .maybeSingle(),
+      admin
+        .from("meeting_participants")
+        .select("id")
+        .eq("meeting_id", meetingId)
+        .eq("user_id", user.id)
+        .maybeSingle(),
+    ]);
+    if (meetingResult.error || participantResult.error) {
+      throw new Error("Supabase database request failed.");
+    }
+    if (!meetingResult.data) throw new ApiError("Meeting not found.", 404);
+    if (
+      meetingResult.data.owner_user_id !== user.id &&
+      !participantResult.data
+    ) {
+      throw new ApiError("You do not have access to this meeting.", 403);
+    }
+    if (meetingResult.data.owner_user_id === user.id) {
+      return {
+        kind: "organizer",
+        userId: user.id,
+        participantId: participantResult.data?.id,
+      };
+    }
+    if (!participantResult.data) {
+      throw new ApiError("You do not have access to this meeting.", 403);
+    }
+    return {
+      kind: "participant",
+      participantId: participantResult.data.id,
+      userId: user.id,
+    };
+  }
+
   const meetingResult = await admin
     .from("meetings")
     .select("organizer_token_hash")

@@ -99,6 +99,7 @@ export type MeetingData = {
   };
   responses: { total: number; responded: number; waiting: number };
   currentParticipantId: string | null;
+  isOrganizer: boolean;
   participants: MeetingParticipantData[];
   recommendations: MeetingCandidateData[];
 };
@@ -220,7 +221,7 @@ export async function meetingRequest<T>(
     ...init,
     headers: {
       ...init.headers,
-      Authorization: `Bearer ${token}`,
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(init.body ? { "Content-Type": "application/json" } : {}),
     },
     cache: "no-store",

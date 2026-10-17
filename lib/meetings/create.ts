@@ -26,16 +26,7 @@ type CreateMeetingInput = {
   transportMode: TransportMode;
   maxTravelMinutes: number | null;
   preferences: MeetingPreferences;
-  organizerName: string;
-  invitees: string[];
-};
-
-export type CreatedParticipant = {
-  id: string;
-  displayName: string;
-  organizer: boolean;
-  inviteToken: string;
-  inviteUrl: string;
+  inviteeUserIds: string[];
 };
 
 function requiredText(
@@ -71,7 +62,6 @@ export function validateCreateMeeting(input: unknown): CreateMeetingInput {
   }
 
   const title = requiredText(input.title, "title", 120);
-  const organizerName = requiredText(input.organizerName, "organizerName", 80);
   const purpose = input.purpose as MeetingPurpose;
   const customPurpose =
     purpose === "custom" ? requiredText(input.customPurpose, "customPurpose", 80) : null;
@@ -116,14 +106,18 @@ export function validateCreateMeeting(input: unknown): CreateMeetingInput {
   const preferences = parsePreferences(input.preferences);
   if (!preferences) throw new ApiError("preferences must contain boolean values.", 400);
 
-  let invitees: string[] = [];
-  if (input.invitees !== undefined) {
-    if (!Array.isArray(input.invitees) || input.invitees.length > 29) {
-      throw new ApiError("invitees must be an array of at most 29 names.", 400);
+  let inviteeUserIds: string[] = [];
+  if (input.inviteeUserIds !== undefined) {
+    if (
+      !Array.isArray(input.inviteeUserIds) ||
+      input.inviteeUserIds.length > 29 ||
+      !input.inviteeUserIds.every(
+        (id) => typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id),
+      )
+    ) {
+      throw new ApiError("inviteeUserIds must contain at most 29 valid account IDs.", 400);
     }
-    invitees = input.invitees.map((name, index) =>
-      requiredText(name, `invitees[${index}]`, 80),
-    );
+    inviteeUserIds = [...new Set(input.inviteeUserIds as string[])];
   }
 
   return {
@@ -138,35 +132,59 @@ export function validateCreateMeeting(input: unknown): CreateMeetingInput {
     transportMode: input.transportMode,
     maxTravelMinutes,
     preferences,
-    organizerName,
-    invitees,
+    inviteeUserIds,
   };
 }
 
 export async function createMeeting(
   input: CreateMeetingInput,
-  requestUrl: string,
-): Promise<{ meetingId: string; organizerToken: string; participants: CreatedParticipant[] }> {
+  ownerUserId: string,
+): Promise<{ meetingId: string }> {
+  if (input.inviteeUserIds.includes(ownerUserId)) {
+    throw new ApiError("You cannot invite yourself to your meeting.", 400);
+  }
+  const admin = getAdminClient();
+  const userIds = [ownerUserId, ...input.inviteeUserIds];
+  const [profilesResult, lowFriendshipsResult, highFriendshipsResult] = await Promise.all([
+    admin.from("account_profiles").select("user_id, username").in("user_id", userIds),
+    admin.from("friendships").select("user_low, user_high, status").eq("user_low", ownerUserId).eq("status", "accepted"),
+    admin.from("friendships").select("user_low, user_high, status").eq("user_high", ownerUserId).eq("status", "accepted"),
+  ]);
+  if (profilesResult.error || lowFriendshipsResult.error || highFriendshipsResult.error) {
+    throw new Error("Supabase database request failed.");
+  }
+  const profilesById = new Map((profilesResult.data ?? []).map((profile) => [profile.user_id, profile]));
+  const ownerProfile = profilesById.get(ownerUserId);
+  if (!ownerProfile) throw new ApiError("Complete your account profile before creating a meeting.", 409);
+  if (userIds.some((id) => !profilesById.has(id))) {
+    throw new ApiError("One or more selected friends could not be found.", 400);
+  }
+  const acceptedFriends = new Set([
+    ...(lowFriendshipsResult.data ?? []).map((friendship) => friendship.user_high),
+    ...(highFriendshipsResult.data ?? []).map((friendship) => friendship.user_low),
+  ]);
+  if (input.inviteeUserIds.some((id) => !acceptedFriends.has(id))) {
+    throw new ApiError("Meetings can only be shared with accepted friends.", 403);
+  }
+
   const meetingId = randomUUID();
   const organizerToken = createCapabilityToken();
-  const participantInputs = [input.organizerName, ...input.invitees].map(
-    (displayName, index) => {
+  const participantInputs = userIds.map((userId, index) => {
+      const profile = profilesById.get(userId);
+      if (!profile) throw new ApiError("One or more selected friends could not be found.", 400);
+      const displayName = profile.username;
       const inviteToken = createCapabilityToken();
       const id = randomUUID();
-      const inviteUrl = new URL(`/meetings/${meetingId}#invite=${inviteToken}`, requestUrl);
       return {
         id,
         displayName,
         organizer: index === 0,
         transportMode: input.transportMode,
-        inviteToken,
-        inviteUrl: inviteUrl.toString(),
         invite_token_hash: hashCapabilityToken(inviteToken),
+        userId,
       };
-    },
-  );
+    });
 
-  const admin = getAdminClient();
   const result = await admin.rpc("create_meeting_with_participants", {
     p_meeting: {
       id: meetingId,
@@ -182,6 +200,7 @@ export async function createMeeting(
       max_travel_minutes: input.maxTravelMinutes,
       preferences: input.preferences,
       organizer_token_hash: hashCapabilityToken(organizerToken),
+      owner_user_id: ownerUserId,
     },
     p_participants: participantInputs.map((participant) => ({
       id: participant.id,
@@ -189,6 +208,7 @@ export async function createMeeting(
       organizer: participant.organizer,
       invite_token_hash: participant.invite_token_hash,
       transport_mode: participant.transportMode,
+      user_id: participant.userId,
     })),
   });
 
@@ -197,17 +217,5 @@ export async function createMeeting(
     throw new ApiError("Meeting could not be created.", 503);
   }
 
-  return {
-    meetingId,
-    organizerToken,
-    participants: participantInputs.map(
-      ({ id, displayName, organizer, inviteToken, inviteUrl }) => ({
-        id,
-        displayName,
-        organizer,
-        inviteToken,
-        inviteUrl,
-      }),
-    ),
-  };
+  return { meetingId };
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   availabilitySlotIdToIso,
@@ -146,6 +146,43 @@ export default function MeetingResponseForm({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (token || participant?.exactLocation) return;
+    let active = true;
+    void fetch("/api/account/profile", { cache: "no-store" })
+      .then(async (response) => {
+        if (response.status === 401) return;
+        if (!response.ok) {
+          throw new Error("Your saved starting location could not be loaded. Search for it manually.");
+        }
+        const payload: unknown = await response.json();
+        if (
+          !isRecord(payload) ||
+          !isRecord(payload.profile) ||
+          !isRecord(payload.profile.startingLocation) ||
+          typeof payload.profile.startingLocation.latitude !== "number" ||
+          typeof payload.profile.startingLocation.longitude !== "number"
+        ) return;
+        if (active) {
+          setLocation({
+            label: "Your saved private starting location",
+            coordinates: {
+              latitude: payload.profile.startingLocation.latitude,
+              longitude: payload.profile.startingLocation.longitude,
+            },
+          });
+        }
+      })
+      .catch((loadError: unknown) => {
+        if (active) {
+          setError(loadError instanceof Error ? loadError.message : "Your saved starting location could not be loaded.");
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [participant?.exactLocation, token]);
 
   const visibleDays = days.slice(weekStartIndex, weekStartIndex + DAYS_PER_WEEK);
   const firstVisibleDay = visibleDays[0];

@@ -1,16 +1,28 @@
 import Link from "next/link";
 import { connection } from "next/server";
+import { redirect } from "next/navigation";
 
 import { AppHeader } from "@/components/dashboard/AppHeader";
-import { DashboardMeetings } from "@/components/dashboard/DashboardMeetings";
-import { MemberFlowCta } from "@/components/dashboard/MemberFlowCta";
-import { dashboardFixture } from "@/lib/dashboard/fixtures";
-import { MeetupFlowProvider } from "@/app/meetups/_state/MeetupFlowProvider";
+import { AccountMeetings } from "@/components/dashboard/AccountMeetings";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getAdminClient } from "@/lib/meetings/shared";
 
 const dashboardTimeZone = "Australia/Sydney";
 
 export default async function Home() {
   await connection();
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase.auth.getUser();
+  if (error || !data.user) redirect("/login");
+  const user = data.user;
+  const profileResult = await getAdminClient()
+    .from("account_profiles")
+    .select("username")
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (profileResult.error) throw new Error("Account profile could not be loaded.");
+  if (!profileResult.data) redirect("/settings?setup=1");
+  const username = profileResult.data.username;
 
   const currentDate = new Date();
   const formattedDate = new Intl.DateTimeFormat("en-AU", {
@@ -29,7 +41,11 @@ export default async function Home() {
 
   return (
     <div className="min-h-screen bg-app-background text-ink">
-      <AppHeader currentUser={dashboardFixture.currentUser} />
+      <AppHeader currentUser={{
+        firstName: username,
+        fullName: username,
+        initials: username.slice(0, 2).toUpperCase(),
+      }} />
 
       <main className="mx-auto w-full max-w-7xl px-5 py-10 sm:px-8 sm:py-12 lg:px-12 lg:py-14">
         <section
@@ -41,7 +57,7 @@ export default async function Home() {
               id="dashboard-heading"
               className="text-3xl font-semibold tracking-[-0.025em] sm:text-[2rem]"
             >
-              Good afternoon, {dashboardFixture.currentUser.firstName}
+              Good afternoon, {username}
             </h1>
             <time
               dateTime={dateTime}
@@ -62,11 +78,7 @@ export default async function Home() {
           </Link>
         </section>
 
-        <MeetupFlowProvider>
-          <DashboardMeetings />
-        </MeetupFlowProvider>
-
-        <MemberFlowCta />
+        <AccountMeetings />
       </main>
     </div>
   );

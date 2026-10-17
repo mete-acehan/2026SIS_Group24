@@ -3,11 +3,13 @@ import {
   apiErrorResponse,
   readJson,
 } from "../../../lib/meetings/shared";
+import { requireAuthenticatedUser } from "@/lib/supabase/server";
 
 export async function POST(request: Request) {
   try {
+    const { user } = await requireAuthenticatedUser();
     const input = validateCreateMeeting(await readJson(request));
-    const created = await createMeeting(input, request.url);
+    const created = await createMeeting(input, user.id);
     return Response.json(
       {
         meeting: {
@@ -25,8 +27,6 @@ export async function POST(request: Request) {
           preferences: input.preferences,
           status: "collecting_responses",
         },
-        organizerToken: created.organizerToken,
-        participants: created.participants,
       },
       { status: 201 },
     );

@@ -10,12 +10,14 @@ Convene helps a group choose a meeting place that balances everyone's travel tim
    ```env
    SUPABASE_URL=https://<project-ref>.supabase.co
    SUPABASE_SECRET_KEY=<server-only-secret-key>
+   NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
+   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<publishable-key>
    VALHALLA_URL=http://localhost:8002
    NEXT_PUBLIC_MARTIN_TILE_URL=http://localhost:3500
    NEXT_PUBLIC_MARTIN_ATTRIBUTION=© OpenStreetMap contributors
    ```
 
-   Address search uses Photon’s hosted public API and needs no API key or local installation. Use it fairly; the demo service may throttle or change without notice. Never prefix the Supabase secret key or database credentials with `NEXT_PUBLIC_` or send them to the browser. The Martin URL and attribution are public browser configuration. `NEXT_PUBLIC_MARTIN_TILE_URL` is the base URL of Martin, not a tile template; the client requests the `planet_osm_point`, `planet_osm_line`, `planet_osm_roads`, and `planet_osm_polygon` sources from it.
+   Address search uses Photon’s hosted public API and needs no API key or local installation. Use it fairly; the demo service may throttle or change without notice. Configure Supabase Auth to disable email confirmations to enable immediate account activation. Never prefix the Supabase secret key or database credentials with `NEXT_PUBLIC_` or send them to the browser. The publishable key is intended for browser auth; the secret key is server-only. The Martin URL and attribution are public browser configuration. `NEXT_PUBLIC_MARTIN_TILE_URL` is the base URL of Martin, not a tile template; the client requests the `planet_osm_point`, `planet_osm_line`, `planet_osm_roads`, and `planet_osm_polygon` sources from it.
 3. Link the Supabase CLI to the project, then apply the schema and migrations:
 
    ```sh
@@ -26,7 +28,7 @@ Convene helps a group choose a meeting place that balances everyone's travel tim
 4. This migration reads the existing `planet_osm_point`, `planet_osm_line`, `planet_osm_roads`, and `planet_osm_polygon` tables directly; it does not alter or copy their data. The spatial query functions expect PostGIS functions and geometry operators in the `extensions` schema, with a consistent SRID across the osm2pgsql geometry columns. The existing tables should not be granted directly to browser roles; all new map access goes through server-only functions.
 5. Start the app with `pnpm dev`. For travel recommendations, Valhalla must expose `/sources_to_targets`; public-transport routing uses Valhalla's `multimodal` costing and needs transit data in its tiles.
 
-The app-owned meeting tables have RLS enabled and browser roles have no table grants. Existing osm2pgsql tables are not modified; server-only SQL functions read them and return bounded, sanitized map/venue data. The API uses the Supabase secret key only on the server, after validating meeting capability tokens where applicable. Future account authentication can replace these temporary capabilities without changing the meeting workflow routes.
+The app-owned meeting tables have RLS enabled and browser roles have no table grants. Existing osm2pgsql tables are not modified; server-only SQL functions read them and return bounded, sanitized map/venue data. Supabase Auth sessions identify account owners and invited friends; the server uses the Supabase secret key only after verifying the session with `auth.getUser()`. Account profiles and starting coordinates are private, and exact participant coordinates are returned only to their owner.
 
 ## OSM query performance
 
@@ -56,28 +58,30 @@ Meeting dates are ISO-8601 timestamps. Supported durations are 30-minute increme
 
 ## Frontend and backend boundaries
 
-The `/meetups/*` workflow creates meetings through the capability-token API and persists the organizer's response, availability, location, transport, preferences, votes, and final selection. An invite link opens `/meetings/{meetingId}` and authenticates the invited participant with the token in the URL fragment. Raw organizer and participant tokens stay in per-tab session storage and are never sent to Supabase clients. The selected venue/activity category and supported accessibility, hours, and budget requirements map to the API preferences; unsupported prototype-only requirements have been removed.
+Account creation and login begin at `/login` and `/signup`. Each account has a unique username and private starting location; users send mutual friend requests from `/friends`, update their starting location in `/settings`, and select accepted friends when creating a meeting. Invitations appear on each invited user's dashboard. Signed-in owners and participants access their meeting through their account session, while existing legacy invitation links remain supported. The selected venue/activity category and supported accessibility, hours, and budget requirements map to the API preferences; unsupported prototype-only requirements have been removed.
 
 All map surfaces use the shared MapLibre style in `components/map/map-style.ts` and vector tiles served by Martin from the existing `planet_osm_*` tables. Martin is the basemap source; `/api/map/features` is a separate bounded GeoJSON endpoint and is not a second tile source. The maps do not depend on CARTO tiles.
 
 | Method and path | Purpose | Access |
 | --- | --- | --- |
-| `POST /api/meetings` | Create a meeting, organizer, and optional named invitees | Open during the pre-auth prototype |
-| `GET /meetings/{meetingId}` | Open a participant invitation and view approximate member locations and recommendations on a MapLibre map | Participant invitation link |
-| `GET /api/meetings/{meetingId}` | Read meeting settings, response counts, approximate member map pins, recommendations, and votes; a participant token also receives that participant's own submitted point | Organizer or meeting participant bearer token |
-| `POST /api/meetings/{meetingId}/participants` | Add invitees and issue individual invite links | Organizer token |
-| `POST /api/meetings/{meetingId}/responses` | Submit or update a participant's private starting point, offset map point, travel mode, and preferences | That participant's token |
-| `PATCH /api/meetings/{meetingId}/settings` | Update the group's travel limit and venue filters before recommendations are generated | Organizer token |
-| `POST /api/meetings/{meetingId}/recommendations` | Find nearby OSM venues and score Valhalla travel matrices | Organizer token |
-| `POST /api/meetings/{meetingId}/votes` | Cast or change a participant's venue vote | That participant's token |
-| `POST /api/meetings/{meetingId}/finalize` | Select the confirmed venue and close voting | Organizer token |
-| `POST /api/meetings/{meetingId}/directions` | Calculate a private Valhalla route from the caller's exact submitted point to the finalized venue | That participant's token |
-| `POST /api/meetings/{meetingId}/directions/location` | Set or update only the caller's private point for finalized-meeting directions | That participant's token |
+| `POST /api/meetings` | Create a meeting and invite selected accepted friends | Signed-in account |
+| `GET /meetings/{meetingId}` | View meeting, approximate member locations, recommendations, and respond or vote | Signed-in meeting member or legacy participant invitation link |
+| `GET /api/meetings/{meetingId}` | Read meeting settings, response counts, approximate member map pins, recommendations, and votes; the caller also receives their own submitted point | Meeting member account or legacy bearer token |
+| `POST /api/meetings/{meetingId}/participants` | Add legacy named invitees | Organizer account or legacy token |
+| `POST /api/meetings/{meetingId}/responses` | Submit or update the caller's private starting point, offset map point, travel mode, and preferences | Meeting-member account or legacy participant token |
+| `PATCH /api/meetings/{meetingId}/settings` | Update the group's travel limit and venue filters before recommendations are generated | Organizer account or legacy token |
+| `POST /api/meetings/{meetingId}/recommendations` | Find nearby OSM venues and score Valhalla travel matrices | Organizer account or legacy token |
+| `POST /api/meetings/{meetingId}/votes` | Cast or change the caller's venue vote | Meeting-member account or legacy participant token |
+| `POST /api/meetings/{meetingId}/finalize` | Select the confirmed venue and close voting | Organizer account or legacy token |
+| `POST /api/meetings/{meetingId}/directions` | Calculate a private Valhalla route from the caller's exact submitted point to the finalized venue | Meeting-member account or legacy participant token |
+| `POST /api/meetings/{meetingId}/directions/location` | Set or update only the caller's private point for finalized-meeting directions | Meeting-member account or legacy participant token |
 | `GET /api/venues?bbox=...&limit=100` | Read named OSM venues derived from point and polygon features | Public, bounded viewport |
 | `GET /api/map/features?bbox=...` | Read viewport-filtered GeoJSON derived from all four osm2pgsql tables | Public, bounded viewport |
 | `POST /api/geocode` | Search addresses with the configured geocoder | Public; geocoder configuration required |
 
 Every invitation and organizer capability is a cryptographically random bearer token. The API returns raw tokens only when first creating them; it stores only SHA-256 hashes. Invite URLs put the participant token in the URL fragment (`#invite=...`), which is not sent in HTTP requests or referrer headers. Clients should immediately read the fragment, remove it from browser history, and send the token in `Authorization: Bearer ...`. Never log or expose these tokens.
+
+Capability-token behavior described above is retained for legacy meetings only. New account-backed meetings do not return bearer tokens; invitees access their meeting after signing in.
 
 ### Creating a meeting
 
@@ -103,12 +107,11 @@ Browsers fetch vector tiles directly from Martin, so the configured Martin URL m
     "openLate": false,
     "budgetFriendly": true
   },
-  "organizerName": "Alex Chen",
-  "invitees": ["Maya Patel", "Jordan Smith"]
+  "inviteeUserIds": ["<accepted-friend-user-id>", "<another-accepted-friend-user-id>"]
 }
 ```
 
-For a custom purpose, set `"purpose": "custom"` and provide `"customPurpose"`. A meeting can contain up to 30 members. The `201` response includes meeting fields, one organizer token, and a participant-specific invite token/link for each named member.
+For a custom purpose, set `"purpose": "custom"` and provide `"customPurpose"`. A meeting can contain up to 30 members including the host. Every invitee ID must belong to an accepted friend. The `201` response includes the created meeting; invitees receive a dashboard invitation.
 
 ### Responding with a location
 
@@ -138,8 +141,7 @@ If a member changes their response after recommendations or voting have started,
 
 ## Privacy and deployment notes
 
-- `meeting_participants` stores no address string. Exact submitted coordinates are private and only returned to the participant whose invite token authorizes directions; all shared map pins and recommendation calculations use separately stored 200–350 metre offset coordinates. Existing responses created before this migration have no recoverable exact point, so those participants enter their starting point once on the finalized directions page.
+- `meeting_participants` stores no address string. Exact submitted coordinates and account starting locations are private and only returned to the owning account; all shared map pins and recommendation calculations use separately stored 200–350 metre offset coordinates. Existing responses created before the exact-location migration have no recoverable exact point, so those participants enter their starting point once on the finalized directions page.
 - Venue and map features are queried directly from the existing osm2pgsql tables; their schema and data are not modified. Address and contact fields are stripped from OSM properties before map features are returned. Meeting data requires an organizer or participant capability.
-- Supabase secret credentials stay server-side. All meeting and OSM tables have RLS enabled, and `anon`/`authenticated` table access is revoked; the API uses atomic, service-role-only RPCs for multi-row creation and state transitions.
-- The pre-auth `POST /api/meetings` endpoint is intentionally available without an account. Apply deployment-level IP/request rate limiting and abuse monitoring before exposing it publicly; rate limiting should not use user-supplied forwarding headers as trusted identity.
+- Supabase secret credentials stay server-side. Account data is accessed through authenticated server routes; meeting and OSM tables have RLS enabled, and browser roles do not receive direct table access. Atomic, service-role-only RPCs handle multi-row creation and state transitions.
 - Do not use the existing `/api/route` endpoint to generate group recommendations: the meeting recommendation service calls Valhalla's matrix endpoint directly so it can compare all members against many venues efficiently. `/api/route` is used separately for individual walking directions.

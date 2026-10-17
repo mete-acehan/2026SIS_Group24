@@ -30,7 +30,7 @@ export async function POST(
   try {
     const { meetingId } = await params;
     const capability = await authorizeMeeting(request, meetingId);
-    if (capability.kind !== "participant") {
+    if (!capability.participantId) {
       throw new ApiError("A participant invite token is required for directions.", 403);
     }
 
