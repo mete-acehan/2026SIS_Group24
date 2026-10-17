@@ -3,7 +3,7 @@ export function availabilitySlotIdToIso(slotId: string): string {
   if (separator < 0) throw new Error("Availability block is invalid.");
   const date = slotId.slice(0, separator);
   const time = slotId.slice(separator + 1);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:00$/.test(time)) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:[03]0$/.test(time)) {
     throw new Error("Availability block is invalid.");
   }
   return sydneyDateTimeLocalToIso(`${date}T${time}`);
@@ -64,6 +64,20 @@ export function sydneyDateTimeLocalToIso(value: string): string {
   return new Date(candidate).toISOString();
 }
 
+export function isoToSydneyDateTimeLocal(value: string): string {
+  const parts = new Intl.DateTimeFormat("en-AU", {
+    timeZone: "Australia/Sydney",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(value));
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}T${values.hour}:${values.minute}`;
+}
+
 export function isAvailabilityBlockInWindow(
   slotId: string,
   windowStart: string,
@@ -75,7 +89,7 @@ export function isAvailabilityBlockInWindow(
     const windowEndAt = Date.parse(toIso(windowEnd));
     return (
       startsAt >= windowStartAt &&
-      startsAt + 60 * 60_000 <= windowEndAt
+      startsAt + 30 * 60_000 <= windowEndAt
     );
   } catch {
     return false;
@@ -92,7 +106,7 @@ export function hasConsecutiveAvailability(
   slotIds: string[],
   durationMinutes: number,
 ): boolean {
-  const requiredBlocks = Math.ceil(durationMinutes / 60);
+  const requiredBlocks = Math.ceil(durationMinutes / 30);
   const timestamps = slotIds
     .flatMap((slotId) => {
       try {
@@ -105,7 +119,7 @@ export function hasConsecutiveAvailability(
   const available = new Set(timestamps);
   return timestamps.some((start) =>
     Array.from({ length: requiredBlocks }, (_, index) =>
-      start + index * 60 * 60_000,
+      start + index * 30 * 60_000,
     ).every((slot) => available.has(slot)),
   );
 }

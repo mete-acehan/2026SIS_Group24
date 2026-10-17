@@ -16,11 +16,34 @@ export async function GET() {
     const meetingsResult = meetingIds.length
       ? await admin
           .from("meetings")
-          .select("id, title, purpose, custom_purpose, availability_starts_at, availability_ends_at, status, final_candidate_id, created_at")
+          .select("id, title, purpose, custom_purpose, availability_starts_at, availability_ends_at, status, final_candidate_id, owner_user_id, created_at")
           .in("id", meetingIds)
           .order("created_at", { ascending: false })
       : { data: [], error: null };
     if (meetingsResult.error) throw new Error("Meeting list could not be loaded.");
+    const allParticipantsResult = meetingIds.length
+      ? await admin
+          .from("meeting_participants")
+          .select("id, meeting_id, user_id, display_name")
+          .in("meeting_id", meetingIds)
+      : { data: [], error: null };
+    if (allParticipantsResult.error) {
+      throw new Error("Meeting participants could not be loaded.");
+    }
+    const meetingsById = new Map((meetingsResult.data ?? []).map((meeting) => [meeting.id, meeting]));
+    const eligibleHostsByMeeting = new Map<string, Array<{ participantId: string; name: string }>>();
+    for (const participant of allParticipantsResult.data ?? []) {
+      const meeting = meetingsById.get(participant.meeting_id);
+      if (!meeting || meeting.owner_user_id !== user.id || !participant.user_id || participant.user_id === user.id) {
+        continue;
+      }
+      const eligibleHosts = eligibleHostsByMeeting.get(participant.meeting_id) ?? [];
+      eligibleHosts.push({
+        participantId: participant.id,
+        name: participant.display_name,
+      });
+      eligibleHostsByMeeting.set(participant.meeting_id, eligibleHosts);
+    }
     const participantByMeeting = new Map(participants.map((participant) => [participant.meeting_id, participant]));
     const meetings = (meetingsResult.data ?? []).map((meeting) => {
       const participant = participantByMeeting.get(meeting.id);
@@ -35,7 +58,8 @@ export async function GET() {
         finalCandidateId: meeting.final_candidate_id,
         invited: participant?.status === "invited",
         responded: participant?.status === "responded",
-        organizer: participant?.organizer ?? false,
+        organizer: meeting.owner_user_id === user.id,
+        eligibleHosts: eligibleHostsByMeeting.get(meeting.id) ?? [],
       };
     });
     return Response.json({ meetings }, { headers: { "Cache-Control": "private, no-store" } });

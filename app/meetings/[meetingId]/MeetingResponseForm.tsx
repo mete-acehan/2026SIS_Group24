@@ -7,6 +7,7 @@ import {
   hasConsecutiveAvailability,
   isAvailabilityBlockInWindow,
 } from "../../../lib/meetings/availability-client";
+import { useAvailabilityDrag } from "../../../lib/meetings/use-availability-drag";
 import type { MeetingParticipantData } from "../../../lib/meetings/client";
 import { meetingRequest } from "../../../lib/meetings/client";
 import type { GeocodedLocation } from "../../../types/location";
@@ -18,27 +19,29 @@ type Props = {
   availabilityStartsAt: string;
   availabilityEndsAt: string;
   durationMinutes: number;
-  maxTravelMinutes: number | null;
   participant?: MeetingParticipantData;
   onSubmitted: () => void;
   onCancel?: () => void;
 };
 
 const TRANSPORTS: { id: TransportMode; label: string; icon: string }[] = [
-  { id: "public_transport", label: "Public transport", icon: "▣" },
-  { id: "driving", label: "Driving", icon: "◉" },
-  { id: "walking", label: "Walking", icon: "♙" },
-  { id: "cycling", label: "Cycling", icon: "○" },
+  { id: "public_transport", label: "Public transport", icon: "🚌" },
+  { id: "driving", label: "Driving", icon: "🚗" },
+  { id: "walking", label: "Walking", icon: "🚶" },
+  { id: "cycling", label: "Cycling", icon: "🚲" },
 ];
 
 const ACTIVITIES = [
-  { value: "coffee", label: "Coffee", icon: "◡", detail: "Cafés and coffee shops" },
-  { value: "food", label: "Food", icon: "▥", detail: "Restaurants and casual dining" },
-  { value: "activities", label: "Activities", icon: "◇", detail: "Leisure and activities" },
-  { value: "other", label: "Other", icon: "□", detail: "Other meeting spaces" },
+  { value: "coffee", label: "Coffee", icon: "☕", detail: "Cafés and coffee shops" },
+  { value: "food", label: "Food", icon: "🍽️", detail: "Restaurants and casual dining" },
+  { value: "activities", label: "Activities", icon: "🎡", detail: "Leisure and activities" },
+  { value: "other", label: "Other", icon: "📚", detail: "Libraries and other meeting spaces" },
 ] as const;
 
-const HOURS = Array.from({ length: 24 }, (_, hour) => `${String(hour).padStart(2, "0")}:00`);
+const TIMES = Array.from({ length: 48 }, (_, index) => {
+  const hour = Math.floor(index / 2);
+  return `${String(hour).padStart(2, "0")}:${index % 2 === 0 ? "00" : "30"}`;
+});
 const DAYS_PER_WEEK = 7;
 const STEPS = ["Availability", "Location & transport", "Preferences"] as const;
 
@@ -73,9 +76,9 @@ function sydneyDatePart(value: string): string {
 
 function displayTime(value: string): string {
   const hour = Number(value.slice(0, 2));
-  if (hour === 0) return "12 AM";
-  if (hour === 12) return "12 PM";
-  return hour > 12 ? `${hour - 12} PM` : `${hour} AM`;
+  const suffix = hour >= 12 ? "PM" : "AM";
+  const displayHour = hour % 12 || 12;
+  return `${displayHour}:${value.slice(3)} ${suffix}`;
 }
 
 function availabilityIsoToSlotId(value: string): string | null {
@@ -89,8 +92,8 @@ function availabilityIsoToSlotId(value: string): string | null {
     hourCycle: "h23",
   }).formatToParts(new Date(value));
   const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
-  if (values.minute !== "00") return null;
-  return `${values.year}-${values.month}-${values.day}-${values.hour}:00`;
+  if (values.minute !== "00" && values.minute !== "30") return null;
+  return `${values.year}-${values.month}-${values.day}-${values.hour}:${values.minute}`;
 }
 
 export default function MeetingResponseForm({
@@ -99,7 +102,6 @@ export default function MeetingResponseForm({
   availabilityStartsAt,
   availabilityEndsAt,
   durationMinutes,
-  maxTravelMinutes,
   participant,
   onSubmitted,
   onCancel,
@@ -113,7 +115,13 @@ export default function MeetingResponseForm({
   const [availability, setAvailability] = useState<string[]>(() =>
     participant?.availability.flatMap((slot) => {
       const slotId = availabilityIsoToSlotId(slot);
-      return slotId ? [slotId] : [];
+      return slotId && isAvailabilityBlockInWindow(
+        slotId,
+        availabilityStartsAt,
+        availabilityEndsAt,
+      )
+        ? [slotId]
+        : [];
     }) ?? [],
   );
   const [query, setQuery] = useState("");
@@ -141,8 +149,10 @@ export default function MeetingResponseForm({
   const [budgetFriendly, setBudgetFriendly] = useState(
     participant?.preferences.budgetFriendly ?? false,
   );
-  const [maxTravel, setMaxTravel] = useState(
-    participant?.preferences.maxTravelMinutes ?? maxTravelMinutes ?? 30,
+  const [maxTravel, setMaxTravel] = useState<number | null>(
+    participant?.preferences.maxTravelMinutes === undefined
+      ? 30
+      : participant.preferences.maxTravelMinutes,
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -194,16 +204,15 @@ export default function MeetingResponseForm({
     : "No dates available";
   const hasMeetingLengthWindow = hasConsecutiveAvailability(availability, durationMinutes);
 
-  function toggleAvailability(dayId: string, time: string) {
-    const slotId = `${dayId}-${time}`;
-    if (!isAvailabilityBlockInWindow(slotId, availabilityStartsAt, availabilityEndsAt)) return;
-    setAvailability((current) =>
-      current.includes(slotId)
-        ? current.filter((selected) => selected !== slotId)
-        : [...current, slotId],
-    );
-    setError("");
-  }
+  const availabilityDrag = useAvailabilityDrag({
+    selectedSlotIds: availability,
+    onChange: (next) => {
+      setAvailability(next);
+      setError("");
+    },
+    isEnabled: (slotId) =>
+      isAvailabilityBlockInWindow(slotId, availabilityStartsAt, availabilityEndsAt),
+  });
 
   async function searchLocation(event: React.FormEvent) {
     event.preventDefault();
@@ -239,7 +248,7 @@ export default function MeetingResponseForm({
 
   function nextStep() {
     if (step === 0 && !hasMeetingLengthWindow) {
-      setError(`Select consecutive hourly blocks to cover the ${durationMinutes}-minute meeting.`);
+      setError(`Select consecutive half-hour blocks to cover the ${durationMinutes}-minute meeting.`);
       return;
     }
     if (step === 1 && !location) {
@@ -315,7 +324,7 @@ export default function MeetingResponseForm({
             <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
               <div>
                 <h3 id="availability-heading" className="font-semibold text-zinc-900">When are you available?</h3>
-                <p className="mt-1 text-sm text-zinc-500">Choose one-hour blocks in Australia/Sydney time.</p>
+                <p className="mt-1 text-sm text-zinc-500">Select 30-minute blocks in Australia/Sydney time. Click and drag to select a run of blocks.</p>
               </div>
               <button type="button" onClick={() => setAvailability([])} className="self-start rounded-lg px-3 py-2 text-sm font-medium text-zinc-500 hover:bg-zinc-100">Clear selections</button>
             </div>
@@ -331,14 +340,14 @@ export default function MeetingResponseForm({
                 <div />
                 {visibleDays.map((day) => <div key={day.id} className="border-l border-zinc-200 p-2 text-center"><p className="text-xs font-semibold text-zinc-900">{day.weekday}</p><p className="text-xs text-zinc-500">{day.date}</p></div>)}
               </div>
-              {HOURS.map((time) => (
+              {TIMES.map((time) => (
                 <div key={time} className="grid min-w-[680px] border-t border-zinc-100" style={{ gridTemplateColumns: `4rem repeat(${visibleDays.length}, minmax(0, 1fr))` }}>
                   <div className="flex items-center justify-center px-1 text-xs text-zinc-500">{displayTime(time)}</div>
                   {visibleDays.map((day) => {
                     const slotId = `${day.id}-${time}`;
                     const selected = availability.includes(slotId);
                     const enabled = isAvailabilityBlockInWindow(slotId, availabilityStartsAt, availabilityEndsAt);
-                    return <button key={slotId} type="button" disabled={!enabled} aria-label={`${day.weekday} ${day.date} at ${displayTime(time)}`} aria-pressed={selected} onClick={() => toggleAvailability(day.id, time)} className={`min-h-9 border-l border-zinc-100 ${selected ? "bg-blue-600 hover:bg-blue-700" : enabled ? "bg-white hover:bg-blue-50" : "cursor-not-allowed bg-zinc-100"}`}><span className="sr-only">{selected ? "Available" : "Not selected"}</span></button>;
+                    return <button key={slotId} type="button" data-availability-slot={slotId} disabled={!enabled} aria-label={`${day.weekday} ${day.date} at ${displayTime(time)}`} aria-pressed={selected} onPointerDown={(event) => availabilityDrag.onPointerDown(event, slotId)} onPointerEnter={(event) => availabilityDrag.onPointerEnter(event, slotId)} onClick={() => availabilityDrag.onClick(slotId)} className={`min-h-9 touch-none select-none border-l border-zinc-100 ${selected ? "bg-blue-600 hover:bg-blue-700" : enabled ? "bg-white hover:bg-blue-50" : "cursor-not-allowed bg-zinc-100"}`}><span className="sr-only">{selected ? "Available" : "Not selected"}</span></button>;
                   })}
                 </div>
               ))}
@@ -349,18 +358,18 @@ export default function MeetingResponseForm({
                 <fieldset key={day.id} className="rounded-xl border border-zinc-200 p-3">
                   <legend className="px-1 text-sm font-semibold text-zinc-900">{day.weekday}, {day.date}</legend>
                   <div className="grid grid-cols-3 gap-2">
-                    {HOURS.map((time) => {
+                    {TIMES.map((time) => {
                       const slotId = `${day.id}-${time}`;
                       const selected = availability.includes(slotId);
                       const enabled = isAvailabilityBlockInWindow(slotId, availabilityStartsAt, availabilityEndsAt);
-                      return <button key={slotId} type="button" disabled={!enabled} aria-pressed={selected} onClick={() => toggleAvailability(day.id, time)} className={`min-h-10 rounded-lg border px-2 text-xs font-medium ${selected ? "border-blue-600 bg-blue-600 text-white" : enabled ? "border-zinc-200 text-zinc-700" : "cursor-not-allowed border-zinc-100 bg-zinc-50 text-zinc-300"}`}>{displayTime(time)}</button>;
+                      return <button key={slotId} type="button" data-availability-slot={slotId} disabled={!enabled} aria-pressed={selected} onPointerDown={(event) => availabilityDrag.onPointerDown(event, slotId)} onPointerEnter={(event) => availabilityDrag.onPointerEnter(event, slotId)} onClick={() => availabilityDrag.onClick(slotId)} className={`min-h-10 touch-none select-none rounded-lg border px-2 text-xs font-medium ${selected ? "border-blue-600 bg-blue-600 text-white" : enabled ? "border-zinc-200 text-zinc-700" : "cursor-not-allowed border-zinc-100 bg-zinc-50 text-zinc-300"}`}>{displayTime(time)}</button>;
                     })}
                   </div>
                 </fieldset>
               ))}
             </div>
             <p className="mt-4 rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-800">
-              <strong>{availability.length} hourly blocks</strong> selected
+              <strong>{availability.length} half-hour blocks</strong> selected
               {!hasMeetingLengthWindow ? ` · select consecutive blocks covering ${durationMinutes} minutes` : " · enough consecutive time selected"}
             </p>
           </section>
@@ -433,7 +442,7 @@ export default function MeetingResponseForm({
                   <h3 id="travel-limit-heading" className="font-semibold text-zinc-900">Maximum travel time</h3>
                   <p className="mt-1 text-sm text-zinc-500">How long would you comfortably travel to the venue?</p>
                 </div>
-                <strong className="shrink-0 text-blue-700">{maxTravel} min</strong>
+                <strong className="shrink-0 text-blue-700">{maxTravel === null ? "No limit" : `${maxTravel} min`}</strong>
               </div>
               <input
                 aria-label="Maximum travel time in minutes"
@@ -441,23 +450,18 @@ export default function MeetingResponseForm({
                 min="10"
                 max="90"
                 step="5"
-                value={maxTravel}
+                value={maxTravel ?? 30}
                 onChange={(event) => setMaxTravel(Number(event.currentTarget.value))}
                 className="travel-range mt-5 w-full accent-blue-600"
               />
-              <div className="mt-4 grid grid-cols-4 gap-2">
-                {[15, 30, 45, 60].map((minutes) => (
-                  <button
-                    key={minutes}
-                    type="button"
-                    aria-pressed={maxTravel === minutes}
-                    onClick={() => setMaxTravel(minutes)}
-                    className={`min-h-10 rounded-lg border px-2 text-sm ${maxTravel === minutes ? "border-blue-500 bg-blue-50 text-blue-700" : "border-zinc-200 text-zinc-600"}`}
-                  >
-                    {minutes} min
-                  </button>
-                ))}
-              </div>
+              <button
+                type="button"
+                aria-pressed={maxTravel === null}
+                onClick={() => setMaxTravel(null)}
+                className={`mt-3 min-h-10 w-full rounded-lg border px-3 text-sm font-medium ${maxTravel === null ? "border-blue-500 bg-blue-50 text-blue-700" : "border-zinc-200 text-zinc-600 hover:border-zinc-300"}`}
+              >
+                No limit
+              </button>
             </section>
             <section className="rounded-2xl border border-blue-100 bg-blue-50 p-5 text-sm text-blue-900">
               <h3 className="font-semibold">Your response</h3>

@@ -5,7 +5,9 @@ import Link from "next/link";
 import { use, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { RecommendationCard } from "../../../components/meetings/RecommendationCard";
 import type { MeetingData } from "../../../lib/meetings/client";
+import { MeetingEditForm } from "./MeetingEditForm";
 import {
+  groupRecommendationsByVenue,
   presentParticipant,
   presentRecommendation,
 } from "../../../lib/meetings/presentation";
@@ -19,6 +21,56 @@ const RecommendationsMap = dynamic(
 );
 
 type ScreenState = "loading" | "ready" | "error";
+
+function escapeIcsText(value: string): string {
+  return value
+    .replace(/\\/g, "\\\\")
+    .replace(/\r?\n/g, "\\n")
+    .replace(/,/g, "\\,")
+    .replace(/;/g, "\\;");
+}
+
+function toIcsDate(value: string): string {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) throw new Error("The meeting time is invalid.");
+  return date.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+}
+
+function downloadCalendarInvite(
+  meeting: MeetingData["meeting"],
+  candidate: MeetingData["recommendations"][number],
+) {
+  const details = [
+    `${meeting.purpose === "custom" ? meeting.customPurpose : meeting.purpose} meetup`,
+    `Convene meeting ID: ${meeting.id}`,
+  ].join("\n");
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Convene//Meeting Calendar//EN",
+    "CALSCALE:GREGORIAN",
+    "BEGIN:VEVENT",
+    `UID:${meeting.id}@convene`,
+    `DTSTAMP:${toIcsDate(new Date().toISOString())}`,
+    `DTSTART:${toIcsDate(meeting.startsAt)}`,
+    `DTEND:${toIcsDate(meeting.endsAt)}`,
+    `SUMMARY:${escapeIcsText(meeting.title)}`,
+    `LOCATION:${escapeIcsText(candidate.venue.name)}`,
+    `DESCRIPTION:${escapeIcsText(details)}`,
+    `GEO:${candidate.venue.location.latitude};${candidate.venue.location.longitude}`,
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ];
+  const file = new Blob([`${lines.join("\r\n")}\r\n`], { type: "text/calendar;charset=utf-8" });
+  const objectUrl = URL.createObjectURL(file);
+  const anchor = document.createElement("a");
+  anchor.href = objectUrl;
+  anchor.download = `${meeting.title.replace(/[^a-z0-9-_]+/gi, "-").replace(/^-|-$/g, "") || "convene-meeting"}.ics`;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
+}
 
 async function fetchMeetingData(meetingId: string, token: string): Promise<MeetingData> {
   const response = await fetch(`/api/meetings/${meetingId}`, {
@@ -46,9 +98,9 @@ export default function MeetingPage({
   const [selectedRecommendation, setSelectedRecommendation] = useState("");
   const [mapMode, setMapMode] = useState<MapMode>("venue");
   const [isEditingResponse, setIsEditingResponse] = useState(false);
+  const [isEditingMeeting, setIsEditingMeeting] = useState(false);
   const [votePending, setVotePending] = useState("");
   const [actionPending, setActionPending] = useState("");
-  const [maxTravelMinutes, setMaxTravelMinutes] = useState(30);
   const [notice, setNotice] = useState("");
 
   const token = useSyncExternalStore(
@@ -93,7 +145,6 @@ export default function MeetingPage({
     try {
       const payload = await fetchMeetingData(meetingId, token);
       setData(payload);
-      setMaxTravelMinutes(payload.meeting.maxTravelMinutes ?? 30);
       setError("");
       setSelectedRecommendation((current) =>
         payload.recommendations.some(
@@ -115,7 +166,6 @@ export default function MeetingPage({
       .then((payload) => {
         if (!active) return;
         setData(payload);
-        setMaxTravelMinutes(payload.meeting.maxTravelMinutes ?? 30);
         setSelectedRecommendation((current) =>
           payload.recommendations.some(
             (recommendation) => recommendation.id === current,
@@ -165,32 +215,6 @@ export default function MeetingPage({
     }
   }
 
-  async function saveSettings() {
-    setActionPending("settings");
-    setError("");
-    setNotice("");
-    try {
-      const response = await fetch(`/api/meetings/${meetingId}/settings`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          maxTravelMinutes,
-          preferences: data?.meeting.preferences ?? {},
-        }),
-      });
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(typeof payload.error === "string" ? payload.error : "Meeting settings could not be saved.");
-      }
-      setNotice("Meeting settings saved.");
-      await loadMeeting();
-    } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : "Meeting settings could not be saved.");
-    } finally {
-      setActionPending("");
-    }
-  }
-
   async function generateRecommendations() {
     setActionPending("recommendations");
     setError("");
@@ -222,12 +246,33 @@ export default function MeetingPage({
       });
       const payload = await response.json();
       if (!response.ok) {
-        throw new Error(typeof payload.error === "string" ? payload.error : "The meeting could not be finalized.");
+        throw new Error(typeof payload.error === "string" ? payload.error : "The meeting could not be finalised.");
       }
-      setNotice("The meeting has been finalized.");
+      setNotice("The meeting has been finalised.");
       await loadMeeting();
     } catch (finalizeError) {
-      setError(finalizeError instanceof Error ? finalizeError.message : "The meeting could not be finalized.");
+      setError(finalizeError instanceof Error ? finalizeError.message : "The meeting could not be finalised.");
+    } finally {
+      setActionPending("");
+    }
+  }
+
+  async function reopenMeeting() {
+    setActionPending("reopen");
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch(`/api/meetings/${meetingId}/reopen`, { method: "POST" });
+      const payload = await response.json();
+      if (!response.ok) {
+        throw new Error(
+          typeof payload.error === "string" ? payload.error : "The meeting could not be reopened.",
+        );
+      }
+      setNotice("The meeting is open for changes again.");
+      await loadMeeting();
+    } catch (reopenError) {
+      setError(reopenError instanceof Error ? reopenError.message : "The meeting could not be reopened.");
     } finally {
       setActionPending("");
     }
@@ -245,9 +290,22 @@ export default function MeetingPage({
         presentRecommendation(candidate, data.meeting, data.responses.responded),
       )
     : [];
+  const venueGroups = groupRecommendationsByVenue(recommendations);
   const selectedPresentation = recommendations.find(
     (recommendation) => recommendation.id === selectedRecommendation,
   );
+  const selectedVenueId = selectedPresentation?.venueId ?? "";
+  const finalisedRecommendation = data?.meeting.finalCandidateId
+    ? data.recommendations.find((candidate) => candidate.id === data.meeting.finalCandidateId)
+    : undefined;
+
+  function selectVenue(venueId: string) {
+    const group = venueGroups.find((times) => times[0]?.venueId === venueId);
+    if (!group?.length) return;
+    setSelectedRecommendation(
+      group.find((time) => time.id === selectedRecommendation)?.id ?? group[0].id,
+    );
+  }
 
   return (
     <div className="min-h-screen bg-zinc-50">
@@ -297,42 +355,55 @@ export default function MeetingPage({
               </div>
             </div>
 
-            {data.isOrganizer && data.meeting.status === "collecting_responses" ? (
+            {data.isOrganizer && data.meeting.status !== "cancelled" ? (
               <section className="mt-6 rounded-2xl border border-zinc-200 bg-white p-5 sm:p-6">
-                <h2 className="font-semibold text-zinc-900">Host controls</h2>
-                <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-                  <label className="block flex-1 text-sm font-medium text-zinc-800">
-                    Maximum travel time: <strong className="text-blue-700">{maxTravelMinutes} minutes</strong>
-                    <input
-                      type="range"
-                      min="10"
-                      max="90"
-                      step="5"
-                      value={maxTravelMinutes}
-                      onChange={(event) => setMaxTravelMinutes(Number(event.target.value))}
-                      className="mt-3 w-full accent-blue-600"
-                      aria-label="Maximum travel time in minutes"
-                    />
-                  </label>
-                  <div className="flex flex-wrap gap-2">
+                <h2 className="font-semibold text-zinc-900">Host actions</h2>
+                {data.meeting.status !== "finalized" ? (
+                  <>
                     <button
                       type="button"
-                      onClick={() => void saveSettings()}
-                      disabled={actionPending !== ""}
-                      className="min-h-11 rounded-lg border border-zinc-300 px-4 text-sm font-medium disabled:opacity-60"
+                      aria-expanded={isEditingMeeting}
+                      onClick={() => setIsEditingMeeting((current) => !current)}
+                      className="mt-4 min-h-11 rounded-lg border border-zinc-300 px-4 text-sm font-medium text-zinc-800 hover:bg-zinc-50"
                     >
-                      {actionPending === "settings" ? "Saving…" : "Save limit"}
+                      {isEditingMeeting ? "Close meeting editor" : "Edit meeting & invite friends"}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => void generateRecommendations()}
-                      disabled={actionPending !== "" || data.responses.responded < 2}
-                      className="min-h-11 rounded-lg bg-blue-600 px-4 text-sm font-medium text-white disabled:opacity-60"
-                    >
-                      {actionPending === "recommendations" ? "Finding venues…" : `Find fair venues (${data.responses.responded}/2 responses)`}
-                    </button>
-                  </div>
-                </div>
+                    {isEditingMeeting ? (
+                      <MeetingEditForm
+                        meeting={data.meeting}
+                        existingInviteeIds={data.participants.flatMap((participant) =>
+                          participant.userId ? [participant.userId] : [],
+                        )}
+                        onCancel={() => setIsEditingMeeting(false)}
+                        onSaved={() => {
+                          setIsEditingMeeting(false);
+                          setNotice("Meeting details have been updated. Existing responses have been kept.");
+                          void loadMeeting();
+                        }}
+                      />
+                    ) : null}
+                  </>
+                ) : null}
+                {data.meeting.status === "finalized" ? (
+                  <button
+                    type="button"
+                    disabled={actionPending !== ""}
+                    onClick={() => void reopenMeeting()}
+                    className="mt-4 min-h-11 rounded-lg border border-blue-300 px-4 text-sm font-medium text-blue-800 hover:bg-blue-50 disabled:opacity-60"
+                  >
+                    {actionPending === "reopen" ? "Reopening…" : "Reopen meeting"}
+                  </button>
+                ) : null}
+                {data.meeting.status === "collecting_responses" ? (
+                  <button
+                    type="button"
+                    onClick={() => void generateRecommendations()}
+                    disabled={actionPending !== "" || data.responses.responded < 2}
+                    className="mt-4 min-h-11 rounded-lg bg-blue-600 px-4 text-sm font-medium text-white disabled:opacity-60"
+                  >
+                    {actionPending === "recommendations" ? "Finding venues…" : `Find fair venues (${data.responses.responded}/2 responses)`}
+                  </button>
+                ) : null}
               </section>
             ) : null}
 
@@ -370,7 +441,6 @@ export default function MeetingPage({
                 availabilityStartsAt={data.meeting.availabilityStartsAt}
                 availabilityEndsAt={data.meeting.availabilityEndsAt}
                 durationMinutes={data.meeting.durationMinutes}
-                maxTravelMinutes={data.meeting.maxTravelMinutes}
                 participant={currentParticipant}
                 onCancel={
                   currentParticipant.approximateLocation
@@ -389,17 +459,28 @@ export default function MeetingPage({
               <section className="mt-6 rounded-2xl border border-blue-100 bg-blue-50 p-5 sm:p-6">
                 <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                   <div>
-                    <h2 className="font-semibold text-blue-950">Your meeting is finalized</h2>
+                    <h2 className="font-semibold text-blue-950">Your meeting is finalised</h2>
                     <p className="mt-1 text-sm text-blue-800">
-                      Get a Valhalla route from your private submitted location. Only your own starting point is shown.
+                      Get a Valhalla route from your private submitted location, or download the meeting to your calendar.
                     </p>
                   </div>
-                  <Link
-                    href={`/meetings/${meetingId}/directions`}
-                    className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-700"
-                  >
-                    Get directions
-                  </Link>
+                  <div className="flex flex-wrap gap-2">
+                    {finalisedRecommendation ? (
+                      <button
+                        type="button"
+                        onClick={() => downloadCalendarInvite(data.meeting, finalisedRecommendation)}
+                        className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg border border-blue-300 bg-white px-5 py-2.5 text-sm font-medium text-blue-800 hover:bg-blue-50"
+                      >
+                        Download calendar invite (.ics)
+                      </button>
+                    ) : null}
+                    <Link
+                      href={`/meetings/${meetingId}/directions`}
+                      className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-700"
+                    >
+                      Get directions
+                    </Link>
+                  </div>
                 </div>
               </section>
             )}
@@ -416,16 +497,22 @@ export default function MeetingPage({
             {selectedPresentation ? (
               <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
               <div className="flex flex-col gap-4">
-                {recommendations.map((recommendation) => {
-                  const isSelected = recommendation.id === selectedRecommendation;
+                {venueGroups.map((times) => {
+                  const recommendation =
+                    times.find((time) => time.id === selectedRecommendation) ?? times[0];
+                  const isSelected = times[0]?.venueId === selectedVenueId;
                   const myVote =
                     currentParticipant?.votedCandidateId === recommendation.id;
                   return (
                     <RecommendationCard
-                      key={recommendation.id}
+                      key={times[0].venueId}
                       venue={recommendation}
+                      venueRank={Math.min(...times.map((time) => time.rank))}
+                      suitableTimes={times}
+                      selectedTimeId={recommendation.id}
                       selected={isSelected}
-                      onSelect={() => setSelectedRecommendation(recommendation.id)}
+                      onSelect={() => selectVenue(times[0].venueId)}
+                      onSelectTime={setSelectedRecommendation}
                       actions={
                         <div className="flex flex-wrap gap-2">
                         <button
@@ -463,7 +550,7 @@ export default function MeetingPage({
                                   }}
                                   className="min-h-11 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
                                 >
-                                  {actionPending === recommendation.id ? "Finalizing…" : "Finalize this spot"}
+                                  {actionPending === recommendation.id ? "Finalising…" : "Finalise this spot"}
                                 </button>
                         ) : null}
                         </div>
@@ -479,9 +566,9 @@ export default function MeetingPage({
                 <RecommendationsMap
                   mode={mapMode}
                   participants={mapParticipants}
-                  recommendations={recommendations}
-                  selectedId={selectedPresentation.id}
-                  onSelect={setSelectedRecommendation}
+                  recommendations={venueGroups.map((times) => times[0])}
+                  selectedId={selectedVenueId}
+                  onSelect={selectVenue}
                 />
                 <div className="absolute right-4 top-4 z-10 flex overflow-hidden rounded-full border border-zinc-200 bg-white text-xs font-medium shadow-sm">
                   <button
@@ -509,7 +596,7 @@ export default function MeetingPage({
                   </p>
                   <p className="text-xs text-zinc-500">
                     {mapMode === "venue"
-                      ? `${selectedPresentation.dayLabel} · ${selectedPresentation.startTime}`
+                      ? `${selectedPresentation.dayLabel}, ${selectedPresentation.dateLabel} · ${selectedPresentation.startTime}–${selectedPresentation.endTime}`
                       : "Approximate participant locations"}
                   </p>
                 </div>
@@ -553,7 +640,14 @@ export default function MeetingPage({
                         {participant.name}{participant.organizer ? " · host" : ""}
                       </span>
                     </span>
-                    <span className="text-sm text-zinc-500">
+                    <span
+                      className="flex shrink-0 items-center gap-2 text-sm text-zinc-500"
+                      aria-label={participant.responseStatus === "responded" ? "Response submitted" : "Response not submitted"}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`size-2 rounded-full ${participant.responseStatus === "responded" ? "bg-emerald-500" : "bg-rose-500"}`}
+                      />
                       {participant.responseStatus === "responded" ? "Responded" : "Awaiting response"}
                     </span>
                   </li>

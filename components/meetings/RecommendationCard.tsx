@@ -7,15 +7,23 @@ import type { Recommendation } from "@/types/prototype";
 
 type RecommendationCardProps = {
   venue: Recommendation;
+  venueRank: number;
+  suitableTimes: Recommendation[];
+  selectedTimeId: string;
   selected: boolean;
   onSelect: () => void;
+  onSelectTime: (candidateId: string) => void;
   actions: ReactNode;
 };
 
 export function RecommendationCard({
   venue,
+  venueRank,
+  suitableTimes,
+  selectedTimeId,
   selected,
   onSelect,
+  onSelectTime,
   actions,
 }: RecommendationCardProps) {
   return (
@@ -36,14 +44,12 @@ export function RecommendationCard({
       >
         <span className="flex min-w-0 items-start gap-3">
           <span className="mt-0.5 flex size-6 flex-none items-center justify-center rounded-full bg-zinc-100 text-xs font-medium text-zinc-600">
-            {venue.rank}
+            {venueRank}
           </span>
           <span className="min-w-0">
             <span className="block font-semibold text-zinc-900">{venue.name}</span>
             <span className="mt-0.5 block text-sm text-zinc-500">{venue.address}</span>
-            <span className="block text-sm text-zinc-500">
-              {venue.dayLabel} · {venue.startTime}
-            </span>
+            <span className="block text-sm text-zinc-500">{suitableTimes.length} suitable {suitableTimes.length === 1 ? "time" : "times"}</span>
           </span>
         </span>
         <span className="flex-none text-center">
@@ -53,6 +59,33 @@ export function RecommendationCard({
           </span>
         </span>
       </button>
+
+      {selected ? (
+        <fieldset className="mt-4">
+          <legend className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Suitable times</legend>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {suitableTimes.map((time) => (
+              <button
+                key={time.id}
+                type="button"
+                aria-pressed={time.id === selectedTimeId}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onSelectTime(time.id);
+                }}
+                className={`min-h-11 rounded-lg border px-3 py-2 text-left text-sm ${
+                  time.id === selectedTimeId
+                    ? "border-blue-500 bg-blue-50 text-blue-800"
+                    : "border-zinc-200 text-zinc-700 hover:bg-zinc-50"
+                }`}
+              >
+                <span className="block font-medium">{time.dayLabel}, {time.dateLabel}</span>
+                <span className="block text-xs">{time.startTime}–{time.endTime} · {time.availabilityLabel}</span>
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      ) : null}
 
       <div className="mt-4 grid grid-cols-2 gap-3">
         <div className="rounded-lg bg-zinc-50 px-3 py-2">
@@ -72,6 +105,9 @@ export function RecommendationCard({
       <p className={`mt-3 flex items-center gap-1.5 text-sm font-medium ${venue.allAvailable ? "text-emerald-600" : "text-amber-600"}`}>
         <span className={`size-1.5 rounded-full ${venue.allAvailable ? "bg-emerald-500" : "bg-amber-400"}`} />
         {venue.availabilityLabel}
+      </p>
+      <p className="mt-2 text-sm font-medium text-zinc-700">
+        {venue.votes} {venue.votes === 1 ? "vote" : "votes"}
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
         {venue.tags.map((tag) => (

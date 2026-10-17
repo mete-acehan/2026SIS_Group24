@@ -10,15 +10,18 @@ import {
   hasConsecutiveAvailability,
   isAvailabilityBlockInWindow,
 } from "@/lib/meetings/availability-client";
+import { useAvailabilityDrag } from "@/lib/meetings/use-availability-drag";
 
-const TIMES = Array.from({ length: 24 }, (_, index) => `${String(index).padStart(2, "0")}:00`);
+const TIMES = Array.from({ length: 48 }, (_, index) => {
+  const hour = Math.floor(index / 2);
+  return `${String(hour).padStart(2, "0")}:${index % 2 === 0 ? "00" : "30"}`;
+});
 const DAYS_PER_WEEK = 7;
 
 function displayTime(value: string) {
   const hour = Number(value.slice(0, 2));
-  if (hour === 0) return "12 AM";
-  if (hour === 12) return "12 PM";
-  return hour > 12 ? `${hour - 12} PM` : `${hour} AM`;
+  const suffix = hour >= 12 ? "PM" : "AM";
+  return `${hour % 12 || 12}:${value.slice(3)} ${suffix}`;
 }
 
 export default function AvailabilityPage() {
@@ -44,20 +47,24 @@ export default function AvailabilityPage() {
     gridTemplateColumns: `5rem repeat(${visibleDays.length}, minmax(0, 1fr))`,
   };
 
-  function toggle(dayId: string, time: string) {
-    const slotId = `${dayId}-${time}`;
-    if (!session || !isAvailabilityBlockInWindow(slotId, session.draft.earliestStart, session.draft.latestEnd)) return;
-    const next = state.selectedAvailability.includes(slotId)
-      ? state.selectedAvailability.filter((selected) => selected !== slotId)
-      : [...state.selectedAvailability, slotId];
-    try {
-      updateSession({ selectedAvailability: next });
-      dispatch({ type: "toggle-availability", slotId });
-      setError("");
-    } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : "Availability could not be saved.");
-    }
-  }
+  const availabilityDrag = useAvailabilityDrag({
+    selectedSlotIds: state.selectedAvailability,
+    onChange: (next) => {
+      try {
+        if (session) updateSession({ selectedAvailability: next });
+        dispatch({ type: "restore-availability", slots: next });
+        setError("");
+      } catch (saveError) {
+        setError(saveError instanceof Error ? saveError.message : "Availability could not be saved.");
+      }
+    },
+    isEnabled: (slotId) =>
+      Boolean(session && isAvailabilityBlockInWindow(
+        slotId,
+        session.draft.earliestStart,
+        session.draft.latestEnd,
+      )),
+  });
 
   function clearAvailability() {
     try {
@@ -91,7 +98,7 @@ export default function AvailabilityPage() {
         <div className="mt-1 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
           <div>
             <h1 className="text-3xl font-semibold text-zinc-900">When are you available?</h1>
-            <p className="mt-2 text-zinc-500">Select every time you could attend. You can choose more than one option.</p>
+            <p className="mt-2 text-zinc-500">Select every 30-minute block you could attend. Click and drag to select a run of blocks.</p>
           </div>
           <button type="button" onClick={clearAvailability} className="self-start rounded-lg px-3 py-2 text-sm font-medium text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800">Clear selections</button>
         </div>
@@ -114,7 +121,7 @@ export default function AvailabilityPage() {
                 const slotId = `${day.id}-${time}`;
                 const selected = state.selectedAvailability.includes(slotId);
                 const availableInWindow = Boolean(session && isAvailabilityBlockInWindow(slotId, session.draft.earliestStart, session.draft.latestEnd));
-                return <button key={slotId} type="button" disabled={!availableInWindow} aria-label={`${day.weekday} ${day.date} at ${displayTime(time)}`} aria-pressed={selected} onClick={() => toggle(day.id, time)} className={`min-h-11 border-l border-zinc-100 transition-colors ${selected ? "bg-blue-600 text-white hover:bg-blue-700" : availableInWindow ? "bg-white hover:bg-blue-50" : "cursor-not-allowed bg-zinc-100"}`}><span className="sr-only">{selected ? "Available" : "Not selected"}</span></button>;
+                return <button key={slotId} type="button" data-availability-slot={slotId} disabled={!availableInWindow} aria-label={`${day.weekday} ${day.date} at ${displayTime(time)}`} aria-pressed={selected} onPointerDown={(event) => availabilityDrag.onPointerDown(event, slotId)} onPointerEnter={(event) => availabilityDrag.onPointerEnter(event, slotId)} onClick={() => availabilityDrag.onClick(slotId)} className={`min-h-11 touch-none select-none border-l border-zinc-100 transition-colors ${selected ? "bg-blue-600 text-white hover:bg-blue-700" : availableInWindow ? "bg-white hover:bg-blue-50" : "cursor-not-allowed bg-zinc-100"}`}><span className="sr-only">{selected ? "Available" : "Not selected"}</span></button>;
               })}
             </div>
           ))}
@@ -129,14 +136,14 @@ export default function AvailabilityPage() {
                   const slotId = `${day.id}-${time}`;
                   const selected = state.selectedAvailability.includes(slotId);
                   const availableInWindow = Boolean(session && isAvailabilityBlockInWindow(slotId, session.draft.earliestStart, session.draft.latestEnd));
-                  return <button key={slotId} type="button" disabled={!availableInWindow} aria-pressed={selected} onClick={() => toggle(day.id, time)} className={`min-h-11 rounded-lg border px-2 text-xs font-medium ${selected ? "border-blue-600 bg-blue-600 text-white" : availableInWindow ? "border-zinc-200 text-zinc-700" : "cursor-not-allowed border-zinc-100 bg-zinc-50 text-zinc-300"}`}>{displayTime(time)}</button>;
+                  return <button key={slotId} type="button" data-availability-slot={slotId} disabled={!availableInWindow} aria-pressed={selected} onPointerDown={(event) => availabilityDrag.onPointerDown(event, slotId)} onPointerEnter={(event) => availabilityDrag.onPointerEnter(event, slotId)} onClick={() => availabilityDrag.onClick(slotId)} className={`min-h-11 touch-none select-none rounded-lg border px-2 text-xs font-medium ${selected ? "border-blue-600 bg-blue-600 text-white" : availableInWindow ? "border-zinc-200 text-zinc-700" : "cursor-not-allowed border-zinc-100 bg-zinc-50 text-zinc-300"}`}>{displayTime(time)}</button>;
                 })}
               </div>
             </fieldset>
           ))}
         </div>
 
-        <div className="mt-6 rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-800"><strong>{selectedCount} hourly blocks</strong> selected{session && !hasMeetingLengthWindow ? ` · select at least ${Math.ceil(session.draft.durationMinutes / 60)} consecutive blocks to fit the meeting` : ""}</div>
+        <div className="mt-6 rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-800"><strong>{selectedCount} half-hour blocks</strong> selected{session && !hasMeetingLengthWindow ? ` · select at least ${Math.ceil(session.draft.durationMinutes / 30)} consecutive blocks to fit the meeting` : ""}</div>
         {error ? <p role="alert" className="mt-4 text-sm text-rose-700">{error}</p> : null}
         <div className="mt-8 flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
           <Link href="/meetups/invite" className="rounded-lg border border-zinc-300 px-5 py-2.5 text-center text-sm font-medium text-zinc-700 hover:bg-white">← Back</Link>

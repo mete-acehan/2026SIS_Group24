@@ -61,7 +61,7 @@ export default function ConfirmedPage() {
               <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-emerald-700"><CheckIcon className="h-7 w-7" /></span>
               <p className="mt-5 text-sm font-semibold tracking-wide text-emerald-600">MEETING CONFIRMED</p>
               <h1 className="mt-1 text-3xl font-semibold text-zinc-900">{data.meeting.title}</h1>
-              <p className="mt-2 text-zinc-500">The organizer finalized this time and place.</p>
+              <p className="mt-2 text-zinc-500">The organiser finalised this time and place.</p>
             </div>
 
             <section aria-labelledby="meeting-details" className="mt-8 rounded-2xl border border-zinc-200 bg-white p-5 sm:p-7">
@@ -95,7 +95,7 @@ export default function ConfirmedPage() {
           </>
         ) : !loading && data ? (
           <section className="rounded-2xl border border-zinc-200 bg-white p-7 text-center">
-            <h1 className="text-2xl font-semibold text-zinc-900">This meeting is not finalized yet</h1>
+            <h1 className="text-2xl font-semibold text-zinc-900">This meeting is not finalised yet</h1>
             <p className="mt-2 text-zinc-500">The organizer can select a recommendation on the voting page.</p>
             <Link href="/meetups/vote" className="mt-5 inline-flex rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white">Open group vote</Link>
           </section>

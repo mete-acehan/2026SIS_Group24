@@ -25,13 +25,14 @@ export type MeetingSession = {
     wheelchairAccessible: boolean;
     openLate: boolean;
     budgetFriendly: boolean;
-    maxTravelMinutes: number;
+    maxTravelMinutes: number | null;
   };
   selectedCandidateId: string;
 };
 
 export type MeetingParticipantData = {
   id: string;
+  userId?: string | null;
   name: string;
   organizer: boolean;
   responseStatus: "invited" | "responded";
@@ -48,7 +49,7 @@ export type ParticipantPreferences = {
   wheelchairAccessible?: boolean;
   openLate?: boolean;
   budgetFriendly?: boolean;
-  maxTravelMinutes?: number;
+  maxTravelMinutes?: number | null;
 };
 
 export type MeetingCandidateData = {
@@ -69,6 +70,7 @@ export type MeetingCandidateData = {
     distanceMeters: number;
   }>;
   venue: {
+    id: string;
     name: string;
     category: string;
     activityCategory: "coffee" | "food" | "activities" | "other";
@@ -200,7 +202,7 @@ function isMeetingPreferences(
     typeof value.wheelchairAccessible === "boolean" &&
     typeof value.openLate === "boolean" &&
     typeof value.budgetFriendly === "boolean" &&
-    typeof value.maxTravelMinutes === "number" &&
+    (value.maxTravelMinutes === null || typeof value.maxTravelMinutes === "number") &&
     (value.activityCategory === undefined ||
       ["coffee", "food", "activities", "other"].includes(String(value.activityCategory)))
   );

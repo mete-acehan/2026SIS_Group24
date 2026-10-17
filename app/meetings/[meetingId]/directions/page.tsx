@@ -319,7 +319,7 @@ export default function MeetingDirectionsPage({
       <MeetupHeader backHref={`/meetings/${meetingId}`} />
       <main className="mx-auto w-full max-w-5xl px-5 py-8 sm:px-8 sm:py-10">
         <p className="text-sm font-semibold tracking-wide text-blue-600">MEETING DIRECTIONS</p>
-        <h1 className="mt-1 text-3xl font-semibold text-zinc-900">Directions to the finalized venue</h1>
+        <h1 className="mt-1 text-3xl font-semibold text-zinc-900">Directions to the finalised venue</h1>
         <p className="mt-2 text-zinc-600">
           Only your private submitted starting point and the selected venue are shown. Other participants&apos; locations are not included.
         </p>

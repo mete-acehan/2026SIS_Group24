@@ -166,7 +166,7 @@ export async function buildRecommendations(meetingId: string): Promise<Candidate
     admin
       .from("meetings")
       .select(
-        "status, preferences, max_travel_minutes, duration_minutes, availability_starts_at, availability_ends_at",
+        "status, preferences, max_travel_minutes, owner_user_id, duration_minutes, availability_starts_at, availability_ends_at",
       )
       .eq("id", meetingId)
       .maybeSingle(),
@@ -224,12 +224,16 @@ export async function buildRecommendations(meetingId: string): Promise<Candidate
     availabilityByParticipant.set(slot.participant_id, slots);
   }
 
-  const durationHours = Math.ceil(meetingResult.data.duration_minutes / 60);
+  const durationBlocks = Math.ceil(meetingDurationMinutes / 30);
+  const availabilityStart = Date.parse(meetingResult.data.availability_starts_at);
   const availabilityEnd = Date.parse(meetingResult.data.availability_ends_at);
   const possibleStarts = new Set<number>();
   for (const slots of availabilityByParticipant.values()) {
     for (const start of slots) {
-      if (start + meetingResult.data.duration_minutes * 60_000 <= availabilityEnd) {
+      if (
+        start >= availabilityStart &&
+        start + meetingResult.data.duration_minutes * 60_000 <= availabilityEnd
+      ) {
         possibleStarts.add(start);
       }
     }
@@ -243,8 +247,8 @@ export async function buildRecommendations(meetingId: string): Promise<Candidate
           const slots = availabilityByParticipant.get(participant.id);
           return (
             slots !== undefined &&
-            Array.from({ length: durationHours }, (_, index) =>
-              slots.has(startsAt + index * 60 * 60_000),
+            Array.from({ length: durationBlocks }, (_, index) =>
+              slots.has(startsAt + index * 30 * 60_000),
             ).every(Boolean)
           );
         })
@@ -256,7 +260,7 @@ export async function buildRecommendations(meetingId: string): Promise<Candidate
         second.availableParticipantIds.length - first.availableParticipantIds.length ||
         first.startsAt - second.startsAt,
     )
-    .slice(0, 8);
+    .slice(0, 16);
 
   if (schedules.length === 0) {
     throw new ApiError(
@@ -397,6 +401,7 @@ export async function buildRecommendations(meetingId: string): Promise<Candidate
         const memberTravelLimit = participant.preferences.maxTravelMinutes;
         if (
           memberTravelLimit !== undefined &&
+          memberTravelLimit !== null &&
           Math.round(leg.durationMinutes) > memberTravelLimit
         ) {
           reachable = false;
@@ -408,9 +413,16 @@ export async function buildRecommendations(meetingId: string): Promise<Candidate
       const durations = travelByMember.map((travel) => travel.durationMinutes);
       const averageTravelMinutes = durations.reduce((sum, time) => sum + time, 0) / durations.length;
       const longestTravelMinutes = Math.max(...durations);
+      const legacyTravelLimit = meetingResult.data.owner_user_id === null
+        ? meetingResult.data.max_travel_minutes
+        : null;
       if (
-        meetingResult.data.max_travel_minutes !== null &&
-        longestTravelMinutes > meetingResult.data.max_travel_minutes
+        participants.some((participant) =>
+          participant.preferences.maxTravelMinutes === undefined &&
+          legacyTravelLimit !== null &&
+          (travelByMember.find((member) => member.participantId === participant.id)
+            ?.durationMinutes ?? 0) > legacyTravelLimit,
+        )
       ) {
         continue;
       }

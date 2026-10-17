@@ -28,18 +28,19 @@ export async function POST(
       !isCoordinates(body.coordinates) ||
       !Array.isArray(body.availability) ||
       body.availability.length < 1 ||
-      body.availability.length > 744 ||
+      body.availability.length > 1488 ||
       body.availability.some(
         (slot) =>
           typeof slot !== "string" ||
           !Number.isFinite(Date.parse(slot)) ||
-          new Date(slot).getUTCMinutes() !== 0 ||
-          new Date(slot).getUTCSeconds() !== 0,
+          ![0, 30].includes(new Date(slot).getUTCMinutes()) ||
+          new Date(slot).getUTCSeconds() !== 0 ||
+          new Date(slot).getUTCMilliseconds() !== 0,
       ) ||
       new Set(body.availability).size !== body.availability.length
     ) {
       throw new ApiError(
-        "coordinates and between one and 744 unique, whole-hour availability blocks are required.",
+        "coordinates and between one and 1,488 unique, half-hour availability blocks are required.",
         400,
       );
     }
@@ -75,7 +76,7 @@ export async function POST(
     if (
       availability.some((slot) => {
         const startsAt = Date.parse(slot);
-        return startsAt < availabilityStart || startsAt + 60 * 60_000 > availabilityEnd;
+        return startsAt < availabilityStart || startsAt + 30 * 60_000 > availabilityEnd;
       })
     ) {
       throw new ApiError("Availability blocks must fall within the meeting window.", 400);

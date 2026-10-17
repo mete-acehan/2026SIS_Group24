@@ -19,7 +19,7 @@ export type MeetingPreferences = {
   wheelchairAccessible?: boolean;
   openLate?: boolean;
   budgetFriendly?: boolean;
-  maxTravelMinutes?: number;
+  maxTravelMinutes?: number | null;
 };
 
 export type Coordinates = {
@@ -96,7 +96,9 @@ export function parsePreferences(value: unknown): MeetingPreferences | null {
     }
   }
   if (value.maxTravelMinutes !== undefined) {
-    if (
+    if (value.maxTravelMinutes === null) {
+      preferences.maxTravelMinutes = null;
+    } else if (
       typeof value.maxTravelMinutes !== "number" ||
       !Number.isInteger(value.maxTravelMinutes) ||
       value.maxTravelMinutes < 10 ||
@@ -104,8 +106,9 @@ export function parsePreferences(value: unknown): MeetingPreferences | null {
       value.maxTravelMinutes % 5 !== 0
     ) {
       return null;
+    } else {
+      preferences.maxTravelMinutes = value.maxTravelMinutes;
     }
-    preferences.maxTravelMinutes = value.maxTravelMinutes;
   }
   return preferences;
 }

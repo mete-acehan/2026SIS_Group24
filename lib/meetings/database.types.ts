@@ -104,6 +104,30 @@ export type Database = {
         Args: { p_meeting: Json; p_participants: Json };
         Returns: string;
       };
+      edit_meeting: {
+        Args: { p_meeting_id: string; p_meeting: Json; p_participants: Json };
+        Returns: undefined;
+      };
+      reopen_finalized_meeting: {
+        Args: { p_meeting_id: string };
+        Returns: undefined;
+      };
+      transfer_meeting_host: {
+        Args: {
+          p_meeting_id: string;
+          p_current_owner_user_id: string;
+          p_new_host_participant_id: string;
+        };
+        Returns: undefined;
+      };
+      withdraw_from_meeting: {
+        Args: { p_meeting_id: string; p_user_id: string };
+        Returns: string;
+      };
+      delete_meeting_as_host: {
+        Args: { p_meeting_id: string; p_owner_user_id: string };
+        Returns: undefined;
+      };
       nearby_osm_venues: {
         Args: {
           p_center_latitude: number;

@@ -48,7 +48,7 @@ export type MeetingPreferences = {
   wheelchairAccessible: boolean;
   openLate: boolean;
   budgetFriendly: boolean;
-  maxTravelMinutes: number;
+  maxTravelMinutes: number | null;
 };
 
 export type ParticipantJourney = {
@@ -66,6 +66,7 @@ export type ScoreFactor = {
 
 export type Recommendation = {
   id: string;
+  venueId: string;
   rank: number;
   name: string;
   address: string;

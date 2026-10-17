@@ -55,6 +55,7 @@ export function presentRecommendation(
 
   return {
     id: candidate.id,
+    venueId: candidate.venue.id,
     rank: candidate.rank,
     name: candidate.venue.name,
     address: address || candidate.venue.category,
@@ -84,4 +85,21 @@ export function presentRecommendation(
     })),
     scoreFactors: [],
   };
+}
+
+export function groupRecommendationsByVenue(
+  recommendations: Recommendation[],
+): Recommendation[][] {
+  const groups = new Map<string, Recommendation[]>();
+  for (const recommendation of recommendations) {
+    const group = groups.get(recommendation.venueId) ?? [];
+    group.push(recommendation);
+    groups.set(recommendation.venueId, group);
+  }
+  return [...groups.values()].map((group) =>
+    group.sort(
+      (first, second) =>
+        Date.parse(first.scheduledStartsAt) - Date.parse(second.scheduledStartsAt),
+    ),
+  );
 }

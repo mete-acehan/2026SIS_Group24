@@ -18,10 +18,11 @@ export async function PATCH(
     const body = await readJson(request);
     if (!isRecord(body)) throw new ApiError("Request body must be an object.", 400);
     if (
-      typeof body.maxTravelMinutes !== "number" ||
-      !Number.isInteger(body.maxTravelMinutes) ||
-      body.maxTravelMinutes < 1 ||
-      body.maxTravelMinutes > 360
+      (body.maxTravelMinutes !== null &&
+        (typeof body.maxTravelMinutes !== "number" ||
+          !Number.isInteger(body.maxTravelMinutes) ||
+          body.maxTravelMinutes < 1 ||
+          body.maxTravelMinutes > 360))
     ) {
       throw new ApiError("maxTravelMinutes must be an integer between 1 and 360.", 400);
     }

@@ -11,7 +11,7 @@ import { useMeetingSnapshot } from "../_state/useMeetingSnapshot";
 const PURPOSE_LABELS = {
   study: "Group Study",
   work: "Assignment Work",
-  presentation: "Presentation Practice",
+  presentation: "Presentation Practise",
   casual: "Casual Meetup",
   custom: "Custom",
 } as const;

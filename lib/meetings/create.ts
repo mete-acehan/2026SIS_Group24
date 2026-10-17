@@ -106,19 +106,17 @@ export function validateCreateMeeting(input: unknown): CreateMeetingInput {
   const preferences = parsePreferences(input.preferences);
   if (!preferences) throw new ApiError("preferences must contain boolean values.", 400);
 
-  let inviteeUserIds: string[] = [];
-  if (input.inviteeUserIds !== undefined) {
-    if (
-      !Array.isArray(input.inviteeUserIds) ||
-      input.inviteeUserIds.length > 29 ||
-      !input.inviteeUserIds.every(
-        (id) => typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id),
-      )
-    ) {
-      throw new ApiError("inviteeUserIds must contain at most 29 valid account IDs.", 400);
-    }
-    inviteeUserIds = [...new Set(input.inviteeUserIds as string[])];
+  if (
+    !Array.isArray(input.inviteeUserIds) ||
+    input.inviteeUserIds.length < 1 ||
+    input.inviteeUserIds.length > 29 ||
+    !input.inviteeUserIds.every(
+      (id) => typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id),
+    )
+  ) {
+    throw new ApiError("inviteeUserIds must contain between 1 and 29 valid account IDs.", 400);
   }
+  const inviteeUserIds = [...new Set(input.inviteeUserIds as string[])];
 
   return {
     title,

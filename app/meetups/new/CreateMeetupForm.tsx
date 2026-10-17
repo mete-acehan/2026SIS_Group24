@@ -11,30 +11,10 @@ import type { MeetupPurpose } from "@/types/prototype";
 const PURPOSES = [
   { id: "study", label: "Group Study", icon: "📚" },
   { id: "work", label: "Assignment Work", icon: "💻" },
-  { id: "presentation", label: "Presentation Practice", icon: "🎤" },
+  { id: "presentation", label: "Presentation Practise", icon: "🎤" },
   { id: "casual", label: "Casual Meetup", icon: "☕" },
   { id: "custom", label: "Custom", icon: "✏️" },
 ] as const satisfies readonly { id: MeetupPurpose; label: string; icon: string }[];
-
-const DURATIONS = [
-  "30 min",
-  "1 hour",
-  "1.5 hours",
-  "2 hours",
-  "2.5 hours",
-  "3 hours",
-  "3.5 hours",
-] as const;
-
-const DURATION_MINUTES: Record<(typeof DURATIONS)[number], number> = {
-  "30 min": 30,
-  "1 hour": 60,
-  "1.5 hours": 90,
-  "2 hours": 120,
-  "2.5 hours": 150,
-  "3 hours": 180,
-  "3.5 hours": 210,
-};
 
 type CreateMeetupFormProps = {
   initialEarliestStart: string;
@@ -55,7 +35,7 @@ export function CreateMeetupForm({
   const [customPurpose, setCustomPurpose] = useState("");
   const [earliestStart, setEarliestStart] = useState(initialEarliestStart);
   const [latestEnd, setLatestEnd] = useState(initialLatestEnd);
-  const [duration, setDuration] = useState<(typeof DURATIONS)[number]>("2 hours");
+  const [durationMinutes, setDurationMinutes] = useState(120);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
 
@@ -130,7 +110,7 @@ export function CreateMeetupForm({
       setError("The latest end time must be after the earliest start time.");
       return;
     }
-    if (windowMilliseconds < DURATION_MINUTES[duration] * 60_000) {
+    if (windowMilliseconds < durationMinutes * 60_000) {
       setError("The availability window must be at least as long as the meeting.");
       return;
     }
@@ -139,6 +119,14 @@ export function CreateMeetupForm({
       return;
     }
 
+    if (friendsLoading) {
+      setError("Wait for your friends list to finish loading.");
+      return;
+    }
+    if (inviteeUserIds.length < 1) {
+      setError("Select at least one friend to invite.");
+      return;
+    }
     if (inviteeUserIds.length > 29) {
       setError("A meeting can include up to 29 invitees plus you.");
       return;
@@ -155,12 +143,12 @@ export function CreateMeetupForm({
           purpose,
           customPurpose: purpose === "custom" ? trimmedCustomPurpose : undefined,
           startsAt: availabilityStartsAt,
-          endsAt: new Date(Date.parse(availabilityStartsAt) + DURATION_MINUTES[duration] * 60_000).toISOString(),
+          endsAt: new Date(Date.parse(availabilityStartsAt) + durationMinutes * 60_000).toISOString(),
           availabilityStartsAt,
           availabilityEndsAt,
-          durationMinutes: DURATION_MINUTES[duration],
+          durationMinutes,
           transportMode: "public_transport",
-          maxTravelMinutes: 30,
+          maxTravelMinutes: null,
           preferences: {},
           inviteeUserIds,
         }),
@@ -271,8 +259,8 @@ export function CreateMeetupForm({
           </fieldset>
 
           <div className="mt-8">
-            <p className="block text-sm font-medium text-zinc-900">Invite friends <span className="font-normal text-zinc-500">(optional)</span></p>
-            <p className="mt-1 text-sm text-zinc-500">Selected friends will see an invitation on their dashboard.</p>
+            <p className="block text-sm font-medium text-zinc-900">Invite friends <span className="font-normal text-zinc-500">(required)</span></p>
+            <p className="mt-1 text-sm text-zinc-500">Select at least one friend. Selected friends will see an invitation on their dashboard.</p>
             <details className="group mt-2 rounded-lg border border-zinc-200">
               <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between px-3 text-sm font-medium text-zinc-800">
                 <span>{inviteeUserIds.length ? `${inviteeUserIds.length} friend${inviteeUserIds.length === 1 ? "" : "s"} selected` : "Choose friends"}</span>
@@ -306,7 +294,7 @@ export function CreateMeetupForm({
               Date and time window
             </legend>
             <p className="mt-1 text-sm text-zinc-500">
-              Members will select one-hour availability blocks within this window. Keep it to 31 days or less.
+              Members will select 30-minute availability blocks within this window. Keep it to 31 days or less.
             </p>
             <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
@@ -342,25 +330,30 @@ export function CreateMeetupForm({
             <legend className="text-sm font-medium text-zinc-900">
               Expected duration
             </legend>
-            <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-5">
-              {DURATIONS.map((option) => {
-                const selected = option === duration;
-                return (
-                  <button
-                    key={option}
-                    type="button"
-                    onClick={() => setDuration(option)}
-                    aria-pressed={selected}
-                    className={`min-h-11 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
-                      selected
-                        ? "border-blue-500 bg-blue-50 text-blue-700"
-                        : "border-zinc-200 text-zinc-700 hover:border-zinc-300"
-                    }`}
-                  >
-                    {option}
-                  </button>
-                );
-              })}
+            <div className="mt-3 flex items-center justify-between gap-4">
+              <label htmlFor="meeting-duration" className="text-sm text-zinc-600">
+                Choose how long the meetup is expected to run
+              </label>
+              <strong className="shrink-0 text-blue-700">
+                {durationMinutes < 60
+                  ? `${durationMinutes} min`
+                  : `${Math.floor(durationMinutes / 60)}${durationMinutes % 60 ? ".5" : ""} ${durationMinutes === 60 ? "hour" : "hours"}`}
+              </strong>
+            </div>
+            <input
+              id="meeting-duration"
+              aria-label="Expected meeting duration in minutes"
+              type="range"
+              min="30"
+              max="210"
+              step="30"
+              value={durationMinutes}
+              onChange={(event) => setDurationMinutes(Number(event.currentTarget.value))}
+              className="travel-range mt-5 w-full accent-blue-600"
+            />
+            <div className="mt-1 flex justify-between text-xs text-zinc-500">
+              <span>30 min</span>
+              <span>3.5 hours</span>
             </div>
           </fieldset>
 
@@ -379,7 +372,7 @@ export function CreateMeetupForm({
             </Link>
             <button
               type="submit"
-              disabled={pending}
+              disabled={pending || friendsLoading || inviteeUserIds.length === 0}
               className="flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-wait disabled:opacity-60"
             >
               {pending ? "Creating meeting…" : "Create meeting →"}
