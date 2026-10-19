@@ -55,7 +55,7 @@ export async function POST(
         .maybeSingle(),
       admin
         .from("meeting_candidates")
-        .select("venue")
+        .select("venue, scheduled_starts_at")
         .eq("meeting_id", meetingId)
         .eq("id", meetingResult.data.final_candidate_id)
         .maybeSingle(),
@@ -101,6 +101,7 @@ export async function POST(
       ],
       costing: getValhallaCosting(participant.transport_mode),
       units: "kilometers",
+      departureAt: Date.parse(candidateResult.data.scheduled_starts_at),
     });
 
     return Response.json(

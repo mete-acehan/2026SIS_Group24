@@ -12,7 +12,7 @@ import {
   type TransportMode,
 } from "./shared";
 import { getOpenMeetingStartTimes } from "./venue-hours";
-import { getTravelMatrix } from "./valhalla-matrix";
+import { getTravelMatrix, type MatrixLeg } from "./valhalla-matrix";
 
 type Participant = {
   id: string;
@@ -354,28 +354,63 @@ export async function buildRecommendations(meetingId: string): Promise<Candidate
     groupedParticipants.set(participant.transport_mode, group);
   }
 
-  const matrices = await Promise.all(
-    [...groupedParticipants].map(async ([mode, group]) => ({
-      mode,
-      participants: group,
-      matrix: await getTravelMatrix(
-        group.map((participant) => ({
-          latitude: participant.approximate_latitude,
-          longitude: participant.approximate_longitude,
-        })),
-        venues.map((venue) => venue.location),
-        mode,
-      ),
-    })),
+  const standardMatrices = await Promise.all(
+    [...groupedParticipants]
+      .filter(([mode]) => mode !== "public_transport")
+      .map(async ([mode, group]) => ({
+        participants: group,
+        matrix: await getTravelMatrix(
+          group.map((participant) => ({
+            latitude: participant.approximate_latitude,
+            longitude: participant.approximate_longitude,
+          })),
+          venues.map((venue) => venue.location),
+          mode,
+        ),
+      })),
   );
   const legsByParticipant = new Map(
-    matrices.flatMap((group) =>
+    standardMatrices.flatMap((group) =>
       group.participants.map((participant, index) => [
         participant.id,
         group.matrix[index],
       ] as const),
     ),
   );
+  const transitLegsBySchedule = new Map<
+    number,
+    Map<string, Array<MatrixLeg | null>>
+  >();
+  const transitParticipants = groupedParticipants.get("public_transport") ?? [];
+  let hasTransitSchedule = false;
+  let hasTransitRoute = false;
+  for (const schedule of schedules) {
+    const attendees = new Set(schedule.availableParticipantIds);
+    const group = transitParticipants.filter((participant) => attendees.has(participant.id));
+    if (group.length === 0) continue;
+    hasTransitSchedule = true;
+
+    const matrix = await getTravelMatrix(
+      group.map((participant) => ({
+        latitude: participant.approximate_latitude,
+        longitude: participant.approximate_longitude,
+      })),
+      venues.map((venue) => venue.location),
+      "public_transport",
+      schedule.startsAt,
+    );
+    hasTransitRoute ||= matrix.some((row) => row.some((leg) => leg !== null));
+    transitLegsBySchedule.set(
+      schedule.startsAt,
+      new Map(group.map((participant, index) => [participant.id, matrix[index]])),
+    );
+  }
+  if (hasTransitSchedule && !hasTransitRoute) {
+    throw new ApiError(
+      "No public-transport routes were found for the available meeting times. Check that Valhalla has transit-connected tiles and GTFS service for those dates.",
+      422,
+    );
+  }
 
   const candidates: Candidate[] = [];
   for (const [venueIndex, venue] of venues.entries()) {
@@ -386,7 +421,10 @@ export async function buildRecommendations(meetingId: string): Promise<Candidate
       let reachable = true;
       for (const participant of participants) {
         if (!attendees.has(participant.id)) continue;
-        const leg = legsByParticipant.get(participant.id)?.[venueIndex];
+        const leg =
+          participant.transport_mode === "public_transport"
+            ? transitLegsBySchedule.get(schedule.startsAt)?.get(participant.id)?.[venueIndex]
+            : legsByParticipant.get(participant.id)?.[venueIndex];
         if (!leg) {
           reachable = false;
           break;

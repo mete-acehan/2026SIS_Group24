@@ -27,7 +27,6 @@ export function CreateMeetupForm({
 }: CreateMeetupFormProps) {
   const router = useRouter();
   const [name, setName] = useState("");
-  const [username, setUsername] = useState("Account");
   const [friends, setFriends] = useState<{ userId: string; username: string }[]>([]);
   const [inviteeUserIds, setInviteeUserIds] = useState<string[]>([]);
   const [friendsLoading, setFriendsLoading] = useState(true);
@@ -41,21 +40,6 @@ export function CreateMeetupForm({
 
   useEffect(() => {
     let active = true;
-    void fetch("/api/account/profile", { cache: "no-store" })
-      .then(async (response) => {
-        const payload: unknown = await response.json();
-        if (!response.ok || !isRecord(payload) || !isRecord(payload.profile) || typeof payload.profile.username !== "string") {
-          throw new Error(
-            isRecord(payload) && typeof payload.error === "string"
-              ? payload.error
-              : "Your account profile could not be loaded.",
-          );
-        }
-        if (active) setUsername(payload.profile.username);
-      })
-      .catch((loadError: unknown) => {
-        if (active) setError(loadError instanceof Error ? loadError.message : "Your account profile could not be loaded.");
-      });
     void fetch("/api/friends", { cache: "no-store" })
       .then(async (response) => {
         const payload: unknown = await response.json();
@@ -178,11 +162,7 @@ export function CreateMeetupForm({
 
   return (
     <div className="flex min-h-screen flex-col bg-zinc-50">
-      <AppHeader currentUser={{
-        firstName: username,
-        fullName: username,
-        initials: username.slice(0, 2).toUpperCase(),
-      }} />
+      <AppHeader />
 
       <main className="mx-auto w-full max-w-2xl flex-1 px-8 py-12">
         <h1 className="text-3xl font-semibold text-zinc-900">Create a meetup</h1>

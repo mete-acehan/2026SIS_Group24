@@ -138,7 +138,7 @@ export default function SettingsPage() {
 
   return (
     <div className="min-h-screen bg-app-background text-ink">
-      <AppHeader currentUser={{ firstName: username || "Account", fullName: username || "Account", initials: (username || "Account").slice(0, 2).toUpperCase() }} />
+      <AppHeader />
       <main className="mx-auto w-full max-w-2xl px-5 py-10 sm:px-8">
         <Link href="/" className="text-sm text-blue-700 underline">← Dashboard</Link>
         <h1 className="mt-4 text-3xl font-semibold">Account settings</h1>

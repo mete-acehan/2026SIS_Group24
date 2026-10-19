@@ -41,11 +41,7 @@ export default async function Home() {
 
   return (
     <div className="min-h-screen bg-app-background text-ink">
-      <AppHeader currentUser={{
-        firstName: username,
-        fullName: username,
-        initials: username.slice(0, 2).toUpperCase(),
-      }} />
+      <AppHeader />
 
       <main className="mx-auto w-full max-w-7xl px-5 py-10 sm:px-8 sm:py-12 lg:px-12 lg:py-14">
         <section

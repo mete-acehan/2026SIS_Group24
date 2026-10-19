@@ -11,7 +11,6 @@ export default function FriendsPage() {
   const [username, setUsername] = useState("");
   const [friends, setFriends] = useState<Friend[]>([]);
   const [requests, setRequests] = useState<RequestItem[]>([]);
-  const [currentUsername, setCurrentUsername] = useState("Account");
   const [searchResult, setSearchResult] = useState<{
     userId: string;
     username: string;
@@ -23,18 +22,13 @@ export default function FriendsPage() {
 
   const refresh = useCallback(async () => {
     try {
-      const [friendsResponse, profileResponse] = await Promise.all([
-        fetch("/api/friends", { cache: "no-store" }),
-        fetch("/api/account/profile", { cache: "no-store" }),
-      ]);
+      const friendsResponse = await fetch("/api/friends", { cache: "no-store" });
       const friendsPayload = await friendsResponse.json();
-      const profilePayload = await profileResponse.json();
-      if (!friendsResponse.ok || !profileResponse.ok) {
-        throw new Error(friendsPayload.error ?? profilePayload.error ?? "Friends could not be loaded.");
+      if (!friendsResponse.ok) {
+        throw new Error(friendsPayload.error ?? "Friends could not be loaded.");
       }
       setFriends(friendsPayload.friends);
       setRequests(friendsPayload.requests);
-      setCurrentUsername(profilePayload.profile?.username ?? "Account");
       setError("");
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Friends could not be loaded.");
@@ -103,7 +97,7 @@ export default function FriendsPage() {
 
   return (
     <div className="min-h-screen bg-app-background text-ink">
-      <AppHeader currentUser={{ firstName: currentUsername, fullName: currentUsername, initials: currentUsername.slice(0, 2).toUpperCase() }} />
+      <AppHeader />
       <main className="mx-auto w-full max-w-4xl px-5 py-10 sm:px-8">
         <Link href="/" className="text-sm text-blue-700 underline">← Dashboard</Link>
         <h1 className="mt-4 text-3xl font-semibold">Friends</h1>
