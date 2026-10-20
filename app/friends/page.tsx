@@ -19,6 +19,8 @@ export default function FriendsPage() {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [removingFriendId, setRemovingFriendId] = useState<string | null>(null);
+  const incomingRequests = requests.filter((request) => request.direction === "received");
 
   const refresh = useCallback(async () => {
     try {
@@ -95,6 +97,27 @@ export default function FriendsPage() {
     }
   }
 
+  async function unfriend(friend: Friend) {
+    if (!window.confirm(`Remove @${friend.username} from your friends?`)) return;
+
+    setError("");
+    setNotice("");
+    setRemovingFriendId(friend.userId);
+    try {
+      const response = await fetch(`/api/friends?userId=${encodeURIComponent(friend.userId)}`, {
+        method: "DELETE",
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error ?? "Friend could not be removed.");
+      setNotice(`@${friend.username} was removed from your friends.`);
+      await refresh();
+    } catch (removeError) {
+      setError(removeError instanceof Error ? removeError.message : "Friend could not be removed.");
+    } finally {
+      setRemovingFriendId(null);
+    }
+  }
+
   return (
     <div className="min-h-screen bg-app-background text-ink">
       <AppHeader />
@@ -116,10 +139,17 @@ export default function FriendsPage() {
         {notice ? <p role="status" className="mt-4 text-sm text-emerald-700">{notice}</p> : null}
         {error ? <p role="alert" className="mt-4 text-sm text-rose-700">{error}</p> : null}
         <section className="mt-8 rounded-2xl border border-zinc-200 bg-white p-5">
-          <h2 className="font-semibold">Incoming requests</h2>
-          {requests.filter((request) => request.direction === "received").length === 0 ? <p className="mt-3 text-sm text-zinc-500">No incoming requests.</p> : null}
+          <h2 className="font-semibold">
+            Incoming requests
+            {incomingRequests.length > 0 ? (
+              <span className="ml-2 rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-700">
+                {incomingRequests.length} new
+              </span>
+            ) : null}
+          </h2>
+          {incomingRequests.length === 0 ? <p className="mt-3 text-sm text-zinc-500">No incoming requests.</p> : null}
           <ul className="mt-3 divide-y divide-zinc-100">
-            {requests.filter((request) => request.direction === "received").map((request) => (
+            {incomingRequests.map((request) => (
               <li key={request.userId} className="flex items-center justify-between gap-3 py-3">
                 <span>@{request.username}</span>
                 <span className="flex gap-2">
@@ -133,7 +163,20 @@ export default function FriendsPage() {
           {loading ? <p role="status" className="mt-3 text-sm text-zinc-500">Loading…</p> : null}
           {!loading && friends.length === 0 ? <p className="mt-3 text-sm text-zinc-500">No friends yet.</p> : null}
           <ul className="mt-3 divide-y divide-zinc-100">
-            {friends.map((friend) => <li key={friend.userId} className="py-3 text-sm font-medium">@{friend.username}</li>)}
+            {friends.map((friend) => (
+              <li key={friend.userId} className="flex items-center justify-between gap-3 py-3">
+                <span className="text-sm font-medium">@{friend.username}</span>
+                <button
+                  type="button"
+                  onClick={() => void unfriend(friend)}
+                  disabled={removingFriendId !== null}
+                  aria-label={`Unfriend @${friend.username}`}
+                  className="rounded-lg border border-zinc-300 px-3 py-2 text-sm text-zinc-700 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {removingFriendId === friend.userId ? "Removing…" : "Unfriend"}
+                </button>
+              </li>
+            ))}
           </ul>
         </section>
       </main>

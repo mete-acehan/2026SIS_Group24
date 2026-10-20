@@ -27,6 +27,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export function AppHeader({ backHref, flowStep }: AppHeaderProps) {
   const router = useRouter();
   const [profile, setProfile] = useState<ProfileState>({ status: "loading" });
+  const [incomingFriendRequests, setIncomingFriendRequests] = useState<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -65,6 +66,39 @@ export function AppHeader({ backHref, flowStep }: AppHeaderProps) {
     };
   }, []);
 
+  useEffect(() => {
+    if (profile.status !== "ready") return;
+
+    let active = true;
+    const loadIncomingRequests = async () => {
+      try {
+        const response = await fetch("/api/friends?summary=1", { cache: "no-store" });
+        const payload: unknown = await response.json();
+        if (
+          !response.ok ||
+          !isRecord(payload) ||
+          typeof payload.incomingRequestCount !== "number" ||
+          !Number.isInteger(payload.incomingRequestCount) ||
+          payload.incomingRequestCount < 0
+        ) {
+          throw new Error("Incoming friend requests could not be loaded.");
+        }
+        if (active) setIncomingFriendRequests(payload.incomingRequestCount);
+      } catch (error) {
+        console.error("Incoming friend requests could not be loaded:", error);
+      }
+    };
+
+    void loadIncomingRequests();
+    const interval = window.setInterval(() => void loadIncomingRequests(), 30_000);
+    window.addEventListener("focus", loadIncomingRequests);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", loadIncomingRequests);
+    };
+  }, [profile.status]);
+
   async function signOut() {
     const { error } = await getSupabaseBrowserClient().auth.signOut();
     if (error) {
@@ -88,7 +122,22 @@ export function AppHeader({ backHref, flowStep }: AppHeaderProps) {
               ← Back
             </Link>
           ) : null}
-          <Link href="/friends" className="hidden text-sm font-medium text-zinc-600 hover:text-zinc-900 sm:inline">Friends</Link>
+          <Link
+            href="/friends"
+            aria-label={`Friends${incomingFriendRequests ? `, ${incomingFriendRequests} incoming friend request${incomingFriendRequests === 1 ? "" : "s"}` : ""}`}
+            title={incomingFriendRequests ? `${incomingFriendRequests} incoming friend request${incomingFriendRequests === 1 ? "" : "s"}` : "Friends"}
+            className="relative grid size-9 shrink-0 place-items-center rounded-lg text-sm font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 sm:flex sm:size-auto sm:gap-1.5 sm:rounded-none sm:bg-transparent sm:p-0"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="size-5 sm:hidden">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m16 0v-2a4 4 0 0 0-3-3.87M14 3.13a4 4 0 0 1 0 7.75M14 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z" />
+            </svg>
+            <span className="hidden sm:inline">Friends</span>
+            {incomingFriendRequests ? (
+              <span className="absolute -right-1 -top-1 grid min-h-4 min-w-4 place-items-center rounded-full bg-rose-600 px-1 text-[10px] leading-4 text-white sm:static sm:min-h-5 sm:min-w-5 sm:text-xs">
+                {incomingFriendRequests}
+              </span>
+            ) : null}
+          </Link>
           <Link href="/settings" className="hidden text-sm font-medium text-zinc-600 hover:text-zinc-900 sm:inline">Settings</Link>
           {profile.status === "ready" ? (
             <>

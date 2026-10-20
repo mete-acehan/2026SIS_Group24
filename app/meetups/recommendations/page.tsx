@@ -3,11 +3,10 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo } from "react";
 
 import { RecommendationCard } from "@/components/meetings/RecommendationCard";
 import { MeetupHeader } from "../_components/meetup-header";
-import type { MapMode } from "../_components/recommendations-map";
 import { useMeetupFlow } from "../_state/MeetupFlowProvider";
 import { useMeetingSnapshot } from "../_state/useMeetingSnapshot";
 import {
@@ -23,14 +22,23 @@ export default function RecommendationsPage() {
   const router = useRouter();
   const { state, session, updateSession } = useMeetupFlow();
   const { data, loading, error } = useMeetingSnapshot();
-  const [mapMode, setMapMode] = useState<MapMode>("venue");
-  const participants = data?.participants.map(presentParticipant) ?? [];
-  const recommendations = data?.meeting
-    ? data.recommendations.map((candidate) =>
-        presentRecommendation(candidate, data.meeting, data.responses.responded),
-      )
-    : [];
-  const venueGroups = groupRecommendationsByVenue(recommendations);
+  const participants = useMemo(
+    () => data?.participants.map(presentParticipant) ?? [],
+    [data?.participants],
+  );
+  const recommendations = useMemo(
+    () =>
+      data?.meeting
+        ? data.recommendations.map((candidate) =>
+            presentRecommendation(candidate, data.meeting, data.responses.responded),
+          )
+        : [],
+    [data],
+  );
+  const venueGroups = useMemo(
+    () => groupRecommendationsByVenue(recommendations),
+    [recommendations],
+  );
   const selected =
     recommendations.find((recommendation) => recommendation.id === session?.selectedCandidateId) ??
     recommendations[0];
@@ -42,7 +50,6 @@ export default function RecommendationsPage() {
     if (!group?.length) return;
     const currentTime = group.find((item) => item.id === session?.selectedCandidateId);
     updateSession({ selectedCandidateId: currentTime?.id ?? group[0].id });
-    setMapMode("venue");
   }
 
   function selectAndGo(recommendationId: string, destination: "breakdown" | "vote") {
@@ -79,9 +86,8 @@ export default function RecommendationsPage() {
             />;
           })}</div>
           <section aria-label="Recommendation map preview" className="relative min-h-[520px] overflow-hidden rounded-2xl border border-zinc-200 bg-[#f4f7f8] lg:sticky lg:top-5 lg:h-[calc(100vh-3rem)] lg:max-h-[720px]">
-            <RecommendationsMap mode={mapMode} participants={participants} recommendations={venueGroups.map((times) => times[0])} selectedId={selectedVenueId ?? ""} onSelect={selectVenue} />
-            <div className="absolute right-4 top-4 z-10 flex overflow-hidden rounded-full border border-zinc-200 bg-white text-xs font-medium shadow-sm"><button type="button" aria-pressed={mapMode === "venue"} onClick={() => setMapMode("venue")} className={`px-3 py-2 ${mapMode === "venue" ? "bg-zinc-100 text-zinc-900" : "text-zinc-500"}`}>Venue</button><button type="button" aria-pressed={mapMode === "members"} onClick={() => setMapMode("members")} className={`px-3 py-2 ${mapMode === "members" ? "bg-zinc-100 text-zinc-900" : "text-zinc-500"}`}>Members</button></div>
-            <div className="absolute bottom-4 left-4 right-4 z-10 rounded-xl bg-white p-3 shadow-sm"><p className="font-medium text-zinc-900">{mapMode === "venue" ? selected.name : "Member starting points"}</p><p className="text-xs text-zinc-500">{mapMode === "venue" ? `${selected.dayLabel} · ${selected.startTime}` : "Approximate participant locations"}</p></div>
+            <RecommendationsMap participants={participants} recommendations={venueGroups.map((times) => times[0])} selectedId={selectedVenueId ?? ""} onSelect={selectVenue} />
+            <div className="pointer-events-none absolute left-4 top-4 z-10 max-w-[calc(100%-2rem)] rounded-xl bg-white/95 p-3 shadow-sm backdrop-blur-sm"><p className="truncate font-medium text-zinc-900">{selected.name}</p><p className="text-xs text-zinc-600">{selected.dayLabel} · {selected.startTime}</p><p className="mt-1 text-xs text-zinc-500">Blue pins: venues · Avatars: approximate member locations</p></div>
           </section>
         </div> : null}
       </main>

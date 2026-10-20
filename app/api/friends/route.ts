@@ -1,4 +1,4 @@
-import { apiErrorResponse, getAdminClient, isRecord, readJson } from "@/lib/meetings/shared";
+import { apiErrorResponse, getAdminClient, isRecord, isUuid, readJson } from "@/lib/meetings/shared";
 import { requireAuthenticatedUser } from "@/lib/supabase/server";
 
 function pair(first: string, second: string): [string, string] {
@@ -56,6 +56,17 @@ export async function GET(request: Request) {
     ]);
     if (lowResult.error || highResult.error) throw new Error("Friends could not be loaded.");
     const relations = [...(lowResult.data ?? []), ...(highResult.data ?? [])];
+    if (new URL(request.url).searchParams.get("summary") === "1") {
+      return Response.json(
+        {
+          incomingRequestCount: relations.filter(
+            (relation) =>
+              relation.status === "pending" && relation.requested_by !== user.id,
+          ).length,
+        },
+        { headers: { "Cache-Control": "private, no-store" } },
+      );
+    }
     const friendIds = [...new Set(relations.map((relation) =>
       relation.user_low === user.id ? relation.user_high : relation.user_low,
     ))];
@@ -87,6 +98,34 @@ export async function GET(request: Request) {
       },
       { headers: { "Cache-Control": "private, no-store" } },
     );
+  } catch (error) {
+    return apiErrorResponse(error);
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const { user } = await requireAuthenticatedUser();
+    const friendId = new URL(request.url).searchParams.get("userId");
+    if (!isUuid(friendId) || friendId === user.id) {
+      return Response.json({ error: "A valid friend is required." }, { status: 400 });
+    }
+
+    const [userLow, userHigh] = pair(user.id, friendId);
+    const result = await getAdminClient()
+      .from("friendships")
+      .delete()
+      .eq("user_low", userLow)
+      .eq("user_high", userHigh)
+      .eq("status", "accepted")
+      .select("user_low")
+      .maybeSingle();
+    if (result.error) throw new Error("Friend could not be removed.");
+    if (!result.data) {
+      return Response.json({ error: "This accepted friendship no longer exists." }, { status: 404 });
+    }
+
+    return Response.json({ removed: true });
   } catch (error) {
     return apiErrorResponse(error);
   }

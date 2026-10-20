@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { use, useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { use, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { RecommendationCard } from "../../../components/meetings/RecommendationCard";
 import type { MeetingData } from "../../../lib/meetings/client";
 import { MeetingEditForm } from "./MeetingEditForm";
@@ -11,7 +11,6 @@ import {
   presentParticipant,
   presentRecommendation,
 } from "../../../lib/meetings/presentation";
-import type { MapMode } from "../../meetups/_components/recommendations-map";
 import { MeetupHeader } from "../../meetups/_components/meetup-header";
 import MeetingResponseForm from "./MeetingResponseForm";
 
@@ -96,7 +95,6 @@ export default function MeetingPage({
   const [screenState, setScreenState] = useState<ScreenState>("loading");
   const [error, setError] = useState("");
   const [selectedRecommendation, setSelectedRecommendation] = useState("");
-  const [mapMode, setMapMode] = useState<MapMode>("venue");
   const [isEditingResponse, setIsEditingResponse] = useState(false);
   const [isEditingMeeting, setIsEditingMeeting] = useState(false);
   const [votePending, setVotePending] = useState("");
@@ -284,13 +282,23 @@ export default function MeetingPage({
   const currentParticipant = data?.participants.find(
     (participant) => participant.id === data.currentParticipantId,
   );
-  const mapParticipants = data?.participants.map(presentParticipant) ?? [];
-  const recommendations = data
-    ? data.recommendations.map((candidate) =>
-        presentRecommendation(candidate, data.meeting, data.responses.responded),
-      )
-    : [];
-  const venueGroups = groupRecommendationsByVenue(recommendations);
+  const mapParticipants = useMemo(
+    () => data?.participants.map(presentParticipant) ?? [],
+    [data?.participants],
+  );
+  const recommendations = useMemo(
+    () =>
+      data
+        ? data.recommendations.map((candidate) =>
+            presentRecommendation(candidate, data.meeting, data.responses.responded),
+          )
+        : [],
+    [data],
+  );
+  const venueGroups = useMemo(
+    () => groupRecommendationsByVenue(recommendations),
+    [recommendations],
+  );
   const selectedPresentation = recommendations.find(
     (recommendation) => recommendation.id === selectedRecommendation,
   );
@@ -564,40 +572,20 @@ export default function MeetingPage({
                 className="relative min-h-[520px] overflow-hidden rounded-2xl border border-zinc-200 bg-[#f4f7f8] lg:sticky lg:top-5 lg:h-[calc(100vh-3rem)] lg:max-h-[720px]"
               >
                 <RecommendationsMap
-                  mode={mapMode}
                   participants={mapParticipants}
                   recommendations={venueGroups.map((times) => times[0])}
                   selectedId={selectedVenueId}
                   onSelect={selectVenue}
                 />
-                <div className="absolute right-4 top-4 z-10 flex overflow-hidden rounded-full border border-zinc-200 bg-white text-xs font-medium shadow-sm">
-                  <button
-                    type="button"
-                    aria-pressed={mapMode === "venue"}
-                    onClick={() => setMapMode("venue")}
-                    className={`px-3 py-2 ${mapMode === "venue" ? "bg-zinc-100 text-zinc-900" : "text-zinc-500"}`}
-                  >
-                    Venue
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={mapMode === "members"}
-                    onClick={() => setMapMode("members")}
-                    className={`px-3 py-2 ${mapMode === "members" ? "bg-zinc-100 text-zinc-900" : "text-zinc-500"}`}
-                  >
-                    Members
-                  </button>
-                </div>
-                <div className="absolute bottom-4 left-4 right-4 z-10 rounded-xl bg-white p-3 shadow-sm">
-                  <p className="font-medium text-zinc-900">
-                    {mapMode === "venue"
-                      ? selectedPresentation.name
-                      : "Member starting points"}
+                <div className="pointer-events-none absolute left-4 top-4 z-10 max-w-[calc(100%-2rem)] rounded-xl bg-white/95 p-3 shadow-sm backdrop-blur-sm">
+                  <p className="truncate font-medium text-zinc-900">
+                    {selectedPresentation.name}
                   </p>
-                  <p className="text-xs text-zinc-500">
-                    {mapMode === "venue"
-                      ? `${selectedPresentation.dayLabel}, ${selectedPresentation.dateLabel} · ${selectedPresentation.startTime}–${selectedPresentation.endTime}`
-                      : "Approximate participant locations"}
+                  <p className="text-xs text-zinc-600">
+                    {selectedPresentation.dayLabel}, {selectedPresentation.dateLabel} · {selectedPresentation.startTime}–{selectedPresentation.endTime}
+                  </p>
+                  <p className="mt-1 text-xs text-zinc-500">
+                    Blue pins: venues · Avatars: approximate member locations
                   </p>
                 </div>
               </section>
