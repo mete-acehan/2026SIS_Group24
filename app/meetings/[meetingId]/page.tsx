@@ -95,6 +95,7 @@ export default function MeetingPage({
   const [screenState, setScreenState] = useState<ScreenState>("loading");
   const [error, setError] = useState("");
   const [selectedRecommendation, setSelectedRecommendation] = useState("");
+  const [includeUnknownOpeningHours, setIncludeUnknownOpeningHours] = useState(false);
   const [isEditingResponse, setIsEditingResponse] = useState(false);
   const [isEditingMeeting, setIsEditingMeeting] = useState(false);
   const [votePending, setVotePending] = useState("");
@@ -218,7 +219,11 @@ export default function MeetingPage({
     setError("");
     setNotice("");
     try {
-      const response = await fetch(`/api/meetings/${meetingId}/recommendations`, { method: "POST" });
+      const response = await fetch(`/api/meetings/${meetingId}/recommendations`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ includeUnknownOpeningHours }),
+      });
       const payload = await response.json();
       if (!response.ok) {
         throw new Error(typeof payload.error === "string" ? payload.error : "Recommendations could not be generated.");
@@ -233,7 +238,7 @@ export default function MeetingPage({
   }
 
   async function finalizeMeeting(candidateId: string) {
-    setActionPending(candidateId);
+    setActionPending("finalize");
     setError("");
     setNotice("");
     try {
@@ -368,6 +373,22 @@ export default function MeetingPage({
                 <h2 className="font-semibold text-zinc-900">Host actions</h2>
                 {data.meeting.status !== "finalized" ? (
                   <>
+                    <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-lg border border-zinc-200 p-3">
+                      <input
+                        type="checkbox"
+                        checked={includeUnknownOpeningHours}
+                        onChange={(event) => setIncludeUnknownOpeningHours(event.target.checked)}
+                        className="mt-0.5 size-4 accent-blue-600"
+                      />
+                      <span>
+                        <span className="block text-sm font-medium text-zinc-900">
+                          Include venues without listed opening hours
+                        </span>
+                        <span className="mt-1 block text-xs text-zinc-500">
+                          Their opening status is unknown, so check with the venue before choosing a time.
+                        </span>
+                      </span>
+                    </label>
                     <button
                       type="button"
                       aria-expanded={isEditingMeeting}
@@ -402,14 +423,18 @@ export default function MeetingPage({
                     {actionPending === "reopen" ? "Reopening…" : "Reopen meeting"}
                   </button>
                 ) : null}
-                {data.meeting.status === "collecting_responses" ? (
+                {data.meeting.status !== "finalized" && data.responses.responded >= 2 ? (
                   <button
                     type="button"
                     onClick={() => void generateRecommendations()}
-                    disabled={actionPending !== "" || data.responses.responded < 2}
+                    disabled={actionPending !== ""}
                     className="mt-4 min-h-11 rounded-lg bg-blue-600 px-4 text-sm font-medium text-white disabled:opacity-60"
                   >
-                    {actionPending === "recommendations" ? "Finding venues…" : `Find fair venues (${data.responses.responded}/2 responses)`}
+                    {actionPending === "recommendations"
+                      ? "Finding venues…"
+                      : data.meeting.status === "collecting_responses"
+                        ? `Find fair venues (${data.responses.responded}/2 responses)`
+                        : "Update recommendations"}
                   </button>
                 ) : null}
               </section>
@@ -548,47 +573,52 @@ export default function MeetingPage({
                                 ? "Vote for this spot"
                                 : "Share your location to vote"}
                         </button>
-                        {data.isOrganizer && data.meeting.status !== "finalized" ? (
-                                <button
-                                  type="button"
-                                  disabled={actionPending !== ""}
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    void finalizeMeeting(recommendation.id);
-                                  }}
-                                  className="min-h-11 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
-                                >
-                                  {actionPending === recommendation.id ? "Finalising…" : "Finalise this spot"}
-                                </button>
-                        ) : null}
                         </div>
                       }
                     />
                   );
                 })}
               </div>
-              <section
-                aria-label="Recommendation map preview"
-                className="relative min-h-[520px] overflow-hidden rounded-2xl border border-zinc-200 bg-[#f4f7f8] lg:sticky lg:top-5 lg:h-[calc(100vh-3rem)] lg:max-h-[720px]"
-              >
-                <RecommendationsMap
-                  participants={mapParticipants}
-                  recommendations={venueGroups.map((times) => times[0])}
-                  selectedId={selectedVenueId}
-                  onSelect={selectVenue}
-                />
-                <div className="pointer-events-none absolute left-4 top-4 z-10 max-w-[calc(100%-2rem)] rounded-xl bg-white/95 p-3 shadow-sm backdrop-blur-sm">
-                  <p className="truncate font-medium text-zinc-900">
-                    {selectedPresentation.name}
-                  </p>
-                  <p className="text-xs text-zinc-600">
-                    {selectedPresentation.dayLabel}, {selectedPresentation.dateLabel} · {selectedPresentation.startTime}–{selectedPresentation.endTime}
-                  </p>
-                  <p className="mt-1 text-xs text-zinc-500">
-                    Blue pins: venues · Avatars: approximate member locations
-                  </p>
-                </div>
-              </section>
+              <div className="flex flex-col gap-4 lg:sticky lg:top-5 lg:self-start">
+                <section
+                  aria-label="Recommendation map preview"
+                  className="relative min-h-[520px] overflow-hidden rounded-2xl border border-zinc-200 bg-[#f4f7f8] lg:h-[calc(100vh-10rem)] lg:max-h-[640px]"
+                >
+                  <RecommendationsMap
+                    participants={mapParticipants}
+                    recommendations={venueGroups.map((times) => times[0])}
+                    selectedId={selectedVenueId}
+                    onSelect={selectVenue}
+                  />
+                  <div className="pointer-events-none absolute left-4 top-4 z-10 max-w-[calc(100%-2rem)] rounded-xl bg-white/95 p-3 shadow-sm backdrop-blur-sm">
+                    <p className="truncate font-medium text-zinc-900">
+                      {selectedPresentation.name}
+                    </p>
+                    <p className="text-xs text-zinc-600">
+                      {selectedPresentation.dayLabel}, {selectedPresentation.dateLabel} · {selectedPresentation.startTime}–{selectedPresentation.endTime}
+                    </p>
+                    <p className="mt-1 text-xs text-zinc-500">
+                      Blue pins: venues · Avatars: approximate member locations
+                    </p>
+                  </div>
+                </section>
+                {data.isOrganizer && data.meeting.status !== "finalized" ? (
+                  <div className="rounded-2xl border border-zinc-200 bg-white p-4">
+                    <p className="text-sm text-zinc-600">
+                      Selected: <span className="font-medium text-zinc-900">{selectedPresentation.name}</span>
+                      {" · "}{selectedPresentation.dayLabel}, {selectedPresentation.dateLabel} at {selectedPresentation.startTime}
+                    </p>
+                    <button
+                      type="button"
+                      disabled={actionPending !== ""}
+                      onClick={() => void finalizeMeeting(selectedRecommendation)}
+                      className="mt-3 min-h-11 w-full rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {actionPending === "finalize" ? "Finalising…" : "Finalise this selection"}
+                    </button>
+                  </div>
+                ) : null}
+              </div>
               </div>
             ) : (
               <p className="mt-5 rounded-xl bg-white p-5 text-zinc-600">
@@ -604,13 +634,6 @@ export default function MeetingPage({
                 {selected.rank === 1
                   ? "the fairest choice for this group."
                   : `ranked #${selected.rank} by travel fairness.`}
-                <button
-                  type="button"
-                  onClick={() => void loadMeeting()}
-                  className="ml-3 font-semibold text-blue-700 underline"
-                >
-                  Refresh recommendations
-                </button>
                 </p>
               </div>
             )}

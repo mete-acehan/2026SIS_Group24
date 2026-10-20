@@ -1,6 +1,6 @@
 import { requireOrganizer } from "../../../../../lib/meetings/capabilities";
 import { buildRecommendations } from "../../../../../lib/meetings/recommendations";
-import { apiErrorResponse } from "../../../../../lib/meetings/shared";
+import { apiErrorResponse, ApiError, isRecord, readJson } from "../../../../../lib/meetings/shared";
 
 export async function POST(
   request: Request,
@@ -9,7 +9,14 @@ export async function POST(
   try {
     const { meetingId } = await params;
     await requireOrganizer(request, meetingId);
-    const recommendations = await buildRecommendations(meetingId);
+    const body = await readJson(request);
+    if (!isRecord(body) || typeof body.includeUnknownOpeningHours !== "boolean") {
+      throw new ApiError("includeUnknownOpeningHours must be provided as a boolean.", 400);
+    }
+    const recommendations = await buildRecommendations(
+      meetingId,
+      body.includeUnknownOpeningHours,
+    );
     return Response.json({
       recommendations: recommendations.map((candidate) => ({
         id: candidate.id,

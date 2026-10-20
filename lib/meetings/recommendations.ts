@@ -11,7 +11,12 @@ import {
   type MeetingPreferences,
   type TransportMode,
 } from "./shared";
-import { getOpenMeetingStartTimes } from "./venue-hours";
+import {
+  getOpenMeetingStartTimes,
+  isPublicMeetingVenue,
+  venueActivityCategory,
+  type VenueActivityCategory,
+} from "./venue-hours";
 import { getTravelMatrix, type MatrixLeg } from "./valhalla-matrix";
 
 type Participant = {
@@ -45,6 +50,8 @@ type Candidate = {
   fairnessScore: number;
   averageTravelMinutes: number;
   longestTravelMinutes: number;
+  preferenceViolations: number;
+  travelLimitViolations: number;
   travelByMember: Array<{
     participantId: string;
     name: string;
@@ -79,17 +86,87 @@ function isOpenLate(venue: Venue): boolean {
   return hours.includes("24/7") || /-(?:2[0-3]|00):[0-5]\d/.test(hours);
 }
 
-function venueMatchesPreferences(
+function countPreferenceViolations(
   venue: Venue,
-  preferences: MeetingPreferences,
-): boolean {
-  if (preferences.activityCategory && venue.activityCategory !== preferences.activityCategory) {
-    return false;
+  sharedPreferences: MeetingPreferences,
+  participants: Participant[],
+): number {
+  let violations = 0;
+  const categoryPreferences = [
+    sharedPreferences.activityCategory,
+    ...participants.map((participant) => participant.preferences.activityCategory),
+  ];
+  for (const category of categoryPreferences) {
+    if (category !== undefined && venue.activityCategory !== category) violations += 1;
   }
-  if (preferences.wheelchairAccessible && venue.wheelchairAccessible !== true) return false;
-  if (preferences.budgetFriendly && venue.budgetFriendly !== true) return false;
-  if (preferences.openLate && !isOpenLate(venue)) return false;
-  return true;
+
+  const booleanPreferences = [
+    {
+      requested: sharedPreferences.wheelchairAccessible,
+      matches: venue.wheelchairAccessible === true,
+    },
+    {
+      requested: sharedPreferences.budgetFriendly,
+      matches: venue.budgetFriendly === true,
+    },
+    {
+      requested: sharedPreferences.openLate,
+      matches: isOpenLate(venue),
+    },
+    ...participants.flatMap((participant) => [
+      {
+        requested: participant.preferences.wheelchairAccessible,
+        matches: venue.wheelchairAccessible === true,
+      },
+      {
+        requested: participant.preferences.budgetFriendly,
+        matches: venue.budgetFriendly === true,
+      },
+      {
+        requested: participant.preferences.openLate,
+        matches: isOpenLate(venue),
+      },
+    ]),
+  ];
+  violations += booleanPreferences.filter(
+    ({ requested, matches }) => requested && !matches,
+  ).length;
+  return violations;
+}
+
+function selectDiverseVenues(
+  venues: Array<{ venue: Venue; openStarts: Set<number> }>,
+  preferredCategories: VenueActivityCategory[],
+  limit: number,
+): Array<{ venue: Venue; openStarts: Set<number> }> {
+  const selected: Array<{ venue: Venue; openStarts: Set<number> }> = [];
+  const selectedIds = new Set<string>();
+  const categories = [...new Set(preferredCategories)].sort();
+
+  while (selected.length < limit) {
+    let addedInRound = false;
+    for (const category of categories) {
+      const match = venues.find(
+        ({ venue }) =>
+          venue.activityCategory === category &&
+          !selectedIds.has(`${venue.osmType}/${venue.osmId}`),
+      );
+      if (!match) continue;
+      selected.push(match);
+      selectedIds.add(`${match.venue.osmType}/${match.venue.osmId}`);
+      addedInRound = true;
+      if (selected.length === limit) return selected;
+    }
+    if (!addedInRound) break;
+  }
+
+  for (const match of venues) {
+    const id = `${match.venue.osmType}/${match.venue.osmId}`;
+    if (selectedIds.has(id)) continue;
+    selected.push(match);
+    if (selected.length === limit) break;
+  }
+  return selected;
 }
 
 function isJson(value: unknown): value is Json {
@@ -143,7 +220,9 @@ function normalizeVenue(value: unknown): Venue | null {
     osmId,
     name: value.name,
     category,
-    activityCategory: value.activityCategory,
+    activityCategory:
+      venueActivityCategory(value.tags) ??
+      (value.activityCategory as Venue["activityCategory"]),
     location: {
       latitude: value.location.latitude,
       longitude: value.location.longitude,
@@ -160,7 +239,10 @@ function normalizeVenue(value: unknown): Venue | null {
   };
 }
 
-export async function buildRecommendations(meetingId: string): Promise<Candidate[]> {
+export async function buildRecommendations(
+  meetingId: string,
+  includeUnknownOpeningHours = false,
+): Promise<Candidate[]> {
   const admin = getAdminClient();
   const [meetingResult, participantsResult, availabilityResult] = await Promise.all([
     admin
@@ -297,52 +379,60 @@ export async function buildRecommendations(meetingId: string): Promise<Candidate
 
   const sharedPreferences = parsePreferences(meetingResult.data.preferences);
   if (!sharedPreferences) throw new Error("Meeting preferences are invalid.");
-  const preferences: MeetingPreferences = {
-    activityCategory:
-      sharedPreferences.activityCategory ??
-      participants.find((participant) => participant.preferences.activityCategory)
-        ?.preferences.activityCategory,
-    wheelchairAccessible:
-      sharedPreferences.wheelchairAccessible ||
-      participants.some((participant) => participant.preferences.wheelchairAccessible),
-    budgetFriendly:
-      sharedPreferences.budgetFriendly ||
-      participants.some((participant) => participant.preferences.budgetFriendly),
-    openLate:
-      sharedPreferences.openLate ||
-      participants.some((participant) => participant.preferences.openLate),
-  };
   const venueRows = venueResult.data ?? [];
+  const preferredCategories = [
+    sharedPreferences.activityCategory,
+    ...participants.map((participant) => participant.preferences.activityCategory),
+  ].filter(
+    (category): category is VenueActivityCategory => category !== undefined,
+  );
   const normalizedVenues = venueRows.map(normalizeVenue);
   if (normalizedVenues.some((venue) => venue === null)) {
     throw new Error("Supabase returned an invalid OSM venue record.");
   }
   const venuesWithOpenSchedules = normalizedVenues
     .filter((venue): venue is Venue => venue !== null)
-    .filter((venue) => venueMatchesPreferences(venue, preferences))
+    .filter((venue) =>
+      isPublicMeetingVenue({
+        osmType: venue.osmType,
+        osmId: venue.osmId,
+        location: venue.location,
+        openingHours: venue.openingHours,
+        tags: venue.tags,
+      }),
+    )
     .map((venue) => ({
       venue,
       openStarts: getOpenMeetingStartTimes(
         venue,
         schedules.map((schedule) => schedule.startsAt),
         meetingDurationMinutes,
+        includeUnknownOpeningHours,
       ),
     }))
     .filter(({ openStarts }) => openStarts.size > 0)
     .sort(
       (first, second) =>
+        countPreferenceViolations(first.venue, sharedPreferences, participants) -
+          countPreferenceViolations(second.venue, sharedPreferences, participants) ||
         distanceMeters(centroid, first.venue.location) -
-        distanceMeters(centroid, second.venue.location),
-    )
-    .slice(0, 24);
-  const venues = venuesWithOpenSchedules.map(({ venue }) => venue);
+          distanceMeters(centroid, second.venue.location) ||
+        first.venue.osmType.localeCompare(second.venue.osmType) ||
+        first.venue.osmId - second.venue.osmId,
+    );
+  const selectedVenueSchedules = selectDiverseVenues(
+    venuesWithOpenSchedules,
+    preferredCategories,
+    24,
+  );
+  const venues = selectedVenueSchedules.map(({ venue }) => venue);
   const openStartsByVenue = new Map(
-    venuesWithOpenSchedules.map(({ venue, openStarts }) => [venue, openStarts] as const),
+    selectedVenueSchedules.map(({ venue, openStarts }) => [venue, openStarts] as const),
   );
 
   if (venues.length === 0) {
     throw new ApiError(
-      "No nearby public venues are known to be open during the available meeting times and match this group's preferences.",
+      "No suitable public venue is known to be open during the group's available meeting times.",
       422,
     );
   }
@@ -419,6 +509,7 @@ export async function buildRecommendations(meetingId: string): Promise<Candidate
       const attendees = new Set(schedule.availableParticipantIds);
       const travelByMember: Candidate["travelByMember"] = [];
       let reachable = true;
+      let travelLimitViolations = 0;
       for (const participant of participants) {
         if (!attendees.has(participant.id)) continue;
         const leg =
@@ -442,8 +533,7 @@ export async function buildRecommendations(meetingId: string): Promise<Candidate
           memberTravelLimit !== null &&
           Math.round(leg.durationMinutes) > memberTravelLimit
         ) {
-          reachable = false;
-          break;
+          travelLimitViolations += 1;
         }
       }
       if (!reachable || travelByMember.length !== attendees.size) continue;
@@ -454,15 +544,12 @@ export async function buildRecommendations(meetingId: string): Promise<Candidate
       const legacyTravelLimit = meetingResult.data.owner_user_id === null
         ? meetingResult.data.max_travel_minutes
         : null;
-      if (
-        participants.some((participant) =>
+      if (legacyTravelLimit !== null) {
+        travelLimitViolations += participants.filter((participant) =>
           participant.preferences.maxTravelMinutes === undefined &&
-          legacyTravelLimit !== null &&
           (travelByMember.find((member) => member.participantId === participant.id)
             ?.durationMinutes ?? 0) > legacyTravelLimit,
-        )
-      ) {
-        continue;
+        ).length;
       }
       const weightedTravelMinutes = longestTravelMinutes * 0.65 + averageTravelMinutes * 0.35;
       candidates.push({
@@ -474,24 +561,50 @@ export async function buildRecommendations(meetingId: string): Promise<Candidate
         fairnessScore: Math.round((100 / (1 + weightedTravelMinutes / 60)) * 10) / 10,
         averageTravelMinutes: Math.round(averageTravelMinutes * 10) / 10,
         longestTravelMinutes,
+        preferenceViolations: countPreferenceViolations(
+          venue,
+          sharedPreferences,
+          participants,
+        ),
+        travelLimitViolations,
         travelByMember,
         weightedTravelMinutes,
       });
     }
   }
 
-  candidates.sort(
+  const fullyMatchedCandidates = candidates.filter(
+    (candidate) => candidate.preferenceViolations === 0,
+  );
+  const travelLimitCompliantCandidates = fullyMatchedCandidates.filter(
+    (candidate) => candidate.travelLimitViolations === 0,
+  );
+  const candidatesToRank =
+    travelLimitCompliantCandidates.length > 0
+      ? travelLimitCompliantCandidates
+      : fullyMatchedCandidates.length > 0
+        ? fullyMatchedCandidates
+        : candidates.filter(
+            (candidate) =>
+              candidate.preferenceViolations ===
+              Math.min(...candidates.map((item) => item.preferenceViolations)),
+          );
+
+  candidatesToRank.sort(
     (first, second) =>
       second.availableParticipantIds.length - first.availableParticipantIds.length ||
       first.weightedTravelMinutes - second.weightedTravelMinutes ||
       Date.parse(first.scheduledStartsAt) - Date.parse(second.scheduledStartsAt),
   );
-  const ranked = candidates.slice(0, 12).map((candidate, index) => ({
+  const ranked = candidatesToRank.slice(0, 12).map((candidate, index) => ({
     ...candidate,
     rank: index + 1,
   }));
   if (ranked.length === 0) {
-    throw new ApiError("No nearby venue is reachable within the group's travel limit.", 422);
+    throw new ApiError(
+      "No reachable public venue is open for the group's available meeting times.",
+      422,
+    );
   }
 
   const result = await admin.rpc("replace_meeting_candidates", {

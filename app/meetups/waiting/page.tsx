@@ -31,7 +31,11 @@ export default function WaitingRoomPage() {
       await meetingRequest(
         `/api/meetings/${encodeURIComponent(session.meetingId)}/recommendations`,
         session.organizerToken,
-        { method: "POST" },
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ includeUnknownOpeningHours: false }),
+        },
       );
       await refresh();
     } catch (requestError) {

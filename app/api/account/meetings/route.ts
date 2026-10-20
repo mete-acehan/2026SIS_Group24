@@ -1,4 +1,4 @@
-import { apiErrorResponse, getAdminClient } from "@/lib/meetings/shared";
+import { apiErrorResponse, getAdminClient, isRecord } from "@/lib/meetings/shared";
 import { requireAuthenticatedUser } from "@/lib/supabase/server";
 
 export async function GET() {
@@ -16,11 +16,25 @@ export async function GET() {
     const meetingsResult = meetingIds.length
       ? await admin
           .from("meetings")
-          .select("id, title, purpose, custom_purpose, availability_starts_at, availability_ends_at, status, final_candidate_id, owner_user_id, created_at")
+          .select("id, title, purpose, custom_purpose, availability_starts_at, availability_ends_at, duration_minutes, status, final_candidate_id, owner_user_id, created_at")
           .in("id", meetingIds)
           .order("created_at", { ascending: false })
       : { data: [], error: null };
     if (meetingsResult.error) throw new Error("Meeting list could not be loaded.");
+    const finalCandidateIds = (meetingsResult.data ?? [])
+      .flatMap((meeting) => meeting.final_candidate_id ? [meeting.final_candidate_id] : []);
+    const finalCandidatesResult = finalCandidateIds.length
+      ? await admin
+          .from("meeting_candidates")
+          .select("id, meeting_id, venue, scheduled_starts_at")
+          .in("id", finalCandidateIds)
+      : { data: [], error: null };
+    if (finalCandidatesResult.error) {
+      throw new Error("Finalised meeting details could not be loaded.");
+    }
+    const finalCandidatesById = new Map(
+      (finalCandidatesResult.data ?? []).map((candidate) => [candidate.id, candidate]),
+    );
     const allParticipantsResult = meetingIds.length
       ? await admin
           .from("meeting_participants")
@@ -47,6 +61,16 @@ export async function GET() {
     const participantByMeeting = new Map(participants.map((participant) => [participant.meeting_id, participant]));
     const meetings = (meetingsResult.data ?? []).map((meeting) => {
       const participant = participantByMeeting.get(meeting.id);
+      const candidate = meeting.final_candidate_id
+        ? finalCandidatesById.get(meeting.final_candidate_id)
+        : undefined;
+      if (meeting.status === "finalized" && meeting.final_candidate_id && !candidate) {
+        throw new Error("A finalised meeting is missing its selected recommendation.");
+      }
+      const venueName =
+        candidate && isRecord(candidate.venue) && typeof candidate.venue.name === "string"
+          ? candidate.venue.name
+          : null;
       return {
         id: meeting.id,
         title: meeting.title,
@@ -56,6 +80,15 @@ export async function GET() {
         availabilityEndsAt: meeting.availability_ends_at,
         status: meeting.status,
         finalCandidateId: meeting.final_candidate_id,
+        finalVenue: candidate && candidate.meeting_id === meeting.id && venueName
+          ? {
+              name: venueName,
+              startsAt: candidate.scheduled_starts_at,
+              endsAt: new Date(
+                Date.parse(candidate.scheduled_starts_at) + meeting.duration_minutes * 60_000,
+              ).toISOString(),
+            }
+          : null,
         invited: participant?.status === "invited",
         responded: participant?.status === "responded",
         organizer: meeting.owner_user_id === user.id,

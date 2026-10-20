@@ -74,7 +74,9 @@ export function presentRecommendation(
     tags: [
       candidate.venue.wheelchairAccessible ? "Wheelchair accessible" : "",
       candidate.venue.budgetFriendly ? "Budget-friendly" : "",
-      candidate.venue.openingHours ? "Opening hours available" : "",
+      candidate.venue.openingHours
+        ? "Opening hours available"
+        : "Opening hours not listed — verify",
     ].filter(Boolean),
     coordinates: candidate.venue.location,
     journeys: candidate.travelByMember.map((journey) => ({

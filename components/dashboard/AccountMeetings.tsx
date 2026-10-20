@@ -11,6 +11,7 @@ type AccountMeeting = {
   availabilityStartsAt: string;
   availabilityEndsAt: string;
   status: string;
+  finalVenue: { name: string; startsAt: string; endsAt: string } | null;
   invited: boolean;
   responded: boolean;
   organizer: boolean;
@@ -27,6 +28,21 @@ function formatDate(start: string, end: string) {
   const first = format.format(new Date(start));
   const last = format.format(new Date(end));
   return first === last ? first : `${first} – ${last}`;
+}
+
+function formatFinalVenueTime(start: string, end: string) {
+  const dateFormat = new Intl.DateTimeFormat("en-AU", {
+    weekday: "long",
+    day: "numeric",
+    month: "short",
+    timeZone: "Australia/Sydney",
+  });
+  const timeFormat = new Intl.DateTimeFormat("en-AU", {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "Australia/Sydney",
+  });
+  return `${dateFormat.format(new Date(start))} · ${timeFormat.format(new Date(start))}–${timeFormat.format(new Date(end))}`;
 }
 
 export function AccountMeetings() {
@@ -108,6 +124,15 @@ export function AccountMeetings() {
                 </span>
               </div>
               <p className="mt-4 text-sm text-blue-700">{meeting.invited ? "Complete your response →" : "Open meeting →"}</p>
+              {meeting.status === "finalized" && meeting.finalVenue ? (
+                <div className="mt-3 rounded-lg bg-emerald-50 px-3 py-2">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-emerald-800">Selected venue</p>
+                  <p className="mt-1 text-sm font-medium text-emerald-950">{meeting.finalVenue.name}</p>
+                  <p className="mt-0.5 text-sm text-emerald-800">
+                    {formatFinalVenueTime(meeting.finalVenue.startsAt, meeting.finalVenue.endsAt)}
+                  </p>
+                </div>
+              ) : null}
             </Link>
             {meeting.status !== "cancelled" ? (
               <MeetingActions
