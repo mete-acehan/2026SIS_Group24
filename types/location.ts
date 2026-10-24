@@ -23,3 +23,11 @@ export type GeocodeRequest = {
 export type GeocodeResponse = {
   results: GeocodedLocation[];
 };
+
+export type ReverseGeocodeRequest = {
+  coordinates: Coordinates;
+};
+
+export type ReverseGeocodeResponse = {
+  result: GeocodedLocation | null;
+};
